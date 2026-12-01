@@ -253,16 +253,70 @@ func echoLinkModuleLoaded(output string) bool {
 
 // loaded verifica si el módulo chan_echolink.so está cargado en el sistema mediante el comando AMI correspondiente.
 func (p echoLinkConfigControl) loaded() (bool, error) {
+	_, running, err := p.moduleState()
+	return running, err
+}
+
+func (p echoLinkConfigControl) moduleState() (bool, bool, error) {
 	output, err := p.primary.ami("module show like chan_echolink.so")
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	lower := strings.ToLower(output)
 	if strings.Contains(lower, "no such command") || strings.Contains(lower, "response: error") ||
 		(!echoLinkModuleLoaded(output) && !strings.Contains(lower, "0 modules loaded")) {
-		return false, errors.New("module status unavailable")
+		return false, false, errors.New("module status unavailable")
 	}
-	return echoLinkModuleLoaded(output), nil
+	present := echoLinkModuleLoaded(output)
+	if !present {
+		return false, false, nil
+	}
+	for _, line := range strings.Split(lower, "\n") {
+		fields := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "output: "))
+		if len(fields) == 0 || fields[0] != "chan_echolink.so" {
+			continue
+		}
+		line = strings.Join(fields, " ")
+		if strings.Contains(line, "not running") || strings.Contains(line, "declined") {
+			return true, false, nil
+		}
+		for _, field := range fields[1:] {
+			if field == "running" {
+				return true, true, nil
+			}
+		}
+	}
+	return true, false, errors.New("module running state unavailable")
+}
+
+// changeModule espera el estado real: el texto de confirmación del CLI no prueba que haya terminado.
+func (p echoLinkConfigControl) changeModule(ctx context.Context, enable bool) error {
+	command := "module unload -f chan_echolink.so"
+	if enable {
+		command = "module load chan_echolink.so"
+	}
+	output, err := p.primary.ami(command)
+	lower := strings.ToLower(output)
+	if err != nil || strings.Contains(lower, "unable") || strings.Contains(lower, "failed") ||
+		strings.Contains(lower, "no such") || strings.Contains(lower, "not support") || strings.Contains(lower, "response: error") {
+		return errors.New("module command rejected")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		present, running, err := p.moduleState()
+		if err != nil {
+			return err
+		}
+		if (!enable && !present) || (enable && running) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
 }
 
 // get maneja la solicitud para obtener la configuración de EchoLink, incluyendo la revisión, las secciones y el estado del módulo.
@@ -430,9 +484,12 @@ func (p echoLinkConfigControl) activate(c echo.Context) error {
 		return echoLinkAPIError(c, 409, "ECHOLINK_BUSY", nil)
 	}
 	defer systemControlLock.Unlock()
-	loaded, err := p.loaded()
+	present, running, err := p.moduleState()
 	if err != nil {
 		return echoLinkAPIError(c, 502, "ECHOLINK_STATUS_ERROR", err)
+	}
+	if req.Action == "reload" && !running {
+		return echoLinkAPIError(c, 409, "ECHOLINK_NOT_LOADED", nil)
 	}
 	if req.Persist {
 		data, err := os.ReadFile(p.modulesPath)
@@ -452,41 +509,29 @@ func (p echoLinkConfigControl) activate(c echo.Context) error {
 			}
 		}
 	}
-	command := "module load chan_echolink.so"
-	switch req.Action {
-	case "disable":
-		command = "module unload -f chan_echolink.so"
-	case "reload":
-		if !loaded {
-			return echoLinkAPIError(c, 409, "ECHOLINK_NOT_LOADED", nil)
-		}
-		command = "module reload chan_echolink.so"
-	}
 	wantLoaded := req.Action != "disable"
-	if loaded != wantLoaded || req.Action == "reload" {
-		output, err := p.primary.ami(command)
-		lower := strings.ToLower(output)
-		confirmed := strings.Contains(lower, "successfully")
-		if req.Action == "disable" || req.Action == "enable" {
-			expected := "Loaded chan_echolink.so"
-			if req.Action == "disable" {
-				expected = "Unloaded chan_echolink.so"
-			}
-			for _, line := range strings.Split(output, "\n") {
-				if strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "Output: ")) == expected {
-					confirmed = true
-				}
-			}
+	activationError := func(err error) error {
+		log.Printf("echolink: ECHOLINK_ACTIVATE_ERROR action=%s", req.Action)
+		if active, statusErr := p.loaded(); statusErr == nil {
+			return c.JSON(502, echo.Map{"status": "error", "code": "ECHOLINK_ACTIVATE_ERROR", "loaded": active})
 		}
-		if err != nil || strings.Contains(lower, "unable") || strings.Contains(lower, "failed") ||
-			strings.Contains(lower, "no such") || strings.Contains(lower, "not support") ||
-			!confirmed {
-			return echoLinkAPIError(c, 502, "ECHOLINK_ACTIVATE_ERROR", errors.New("module change unconfirmed"))
+		return echoLinkAPIError(c, 502, "ECHOLINK_ACTIVATE_ERROR", err)
+	}
+	// chan_echolink no garantiza recarga en caliente: aplicar recrea únicamente su módulo.
+	if present && (req.Action != "enable" || !running) {
+		if err := p.changeModule(c.Request().Context(), false); err != nil {
+			return activationError(err)
+		}
+		running = false
+	}
+	if wantLoaded && !running {
+		if err := p.changeModule(c.Request().Context(), true); err != nil {
+			return activationError(err)
 		}
 	}
 	active, err := p.loaded()
 	if err != nil || active != wantLoaded {
-		return echoLinkAPIError(c, 502, "ECHOLINK_ACTIVATE_ERROR", errors.New("module status mismatch"))
+		return activationError(errors.New("module status mismatch"))
 	}
 	log.Printf("echolink: módulo action=%s permanente=%t", req.Action, req.Persist)
 	return c.JSON(200, echo.Map{"status": "ok", "loaded": active})

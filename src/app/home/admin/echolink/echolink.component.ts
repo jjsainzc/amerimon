@@ -212,6 +212,10 @@ export class EchoLinkComponent {
   }
 
   private fail(error: unknown, fallback: string): void {
+    if (error instanceof HttpErrorResponse && typeof error.error?.loaded === 'boolean') {
+      const loaded: boolean = error.error.loaded;
+      this.config.update(config => config ? { ...config, loaded } : config);
+    }
     const code = error instanceof HttpErrorResponse ? error.error?.code : null;
     this.error.set(typeof code === 'string' && code.startsWith('ECHOLINK_') ? code : fallback);
     this.busy.set(false);

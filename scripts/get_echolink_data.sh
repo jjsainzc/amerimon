@@ -2,13 +2,18 @@
 set -euo pipefail
 
 URL_LOGINS="https://www.echolink.org/logins.jsp"
-ARCHIVO_SALIDA="echolink_nodes.json"
-TEMP_DIR=$(mktemp -d)
+if (( $# > 1 )); then
+    echo "Uso: $0 [archivo_salida.json]" >&2
+    exit 1
+fi
+umask 077
+ARCHIVO_SALIDA="${1:-echolink_nodes.json}"
+TEMP_DIR=$(mktemp -d -- "${ARCHIVO_SALIDA}.tmp.XXXXXX")
 
-trap 'rm -rf "$TEMP_DIR"' EXIT
+trap 'rm -f -- "$TEMP_DIR/logins.html" "$TEMP_DIR/nodes.json"; rmdir -- "$TEMP_DIR"' EXIT
 
 echo "1. Descargando tabla en tiempo real desde EchoLink..."
-curl -sSL \
+curl --fail --silent --show-error --location --connect-timeout 10 --max-time 60 --max-filesize 16777216 \
   -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36" \
   "$URL_LOGINS" -o "$TEMP_DIR/logins.html"
 
@@ -20,6 +25,22 @@ fi
 echo "2. Convirtiendo tabla HTML a JSON..."
 
 awk '
+function json_escape(value, result, i, c) {
+    result = ""
+    for (i = 1; i <= length(value); i++) {
+        c = substr(value, i, 1)
+        if (c == "\\") result = result "\\\\"
+        else if (c == "\"") result = result "\\\""
+        else if (c == "\t") result = result "\\t"
+        else if (c == "\r") result = result "\\r"
+        else if (c == "\n") result = result "\\n"
+        else if (c ~ /[[:cntrl:]]/) {
+            print "Error: carácter de control en el directorio." > "/dev/stderr"
+            exit 1
+        } else result = result c
+    }
+    return result
+}
 BEGIN {
     # Unir todo el HTML por filas de tabla <tr>
     RS = "</tr>|</TR>"
@@ -68,7 +89,8 @@ BEGIN {
     }
 
     # Verificar que la columna 5 sea un número de nodo válido
-    if (col >= 5 && c5 ~ /^[0-9]+$/) {
+    if (col >= 5 && c5 ~ /^[0-9]+$/ && length(c5) <= 6 && c5 + 0 > 0) {
+        c1 = toupper(c1)
         # Determinar tipo de estación según sufijo
         tipo = "USER"
         if (c1 ~ /-R$/) tipo = "REPEATER"
@@ -76,20 +98,26 @@ BEGIN {
         else if (c1 ~ /^\*.*\*$/) tipo = "CONFERENCE"
 
         # Escapar caracteres especiales para JSON
-        gsub(/\\/, "\\\\", c1); gsub(/"/, "\\\"", c1)
-        gsub(/\\/, "\\\\", c2); gsub(/"/, "\\\"", c2)
-        gsub(/\\/, "\\\\", c3); gsub(/"/, "\\\"", c3)
-        gsub(/\\/, "\\\\", c4); gsub(/"/, "\\\"", c4)
+        c1 = json_escape(c1)
+        c2 = json_escape(c2)
+        c3 = json_escape(c3)
+        c4 = json_escape(c4)
 
         if (!first) printf ",\n"
         first = 0
-        printf "  {\n    \"nodo\": %s,\n    \"indicativo\": \"%s\",\n    \"tipo\": \"%s\",\n    \"ubicacion\": \"%s\",\n    \"estado\": \"%s\",\n    \"hora_utc\": \"%s\"\n  }", c5, c1, tipo, c2, c3, c4
+        printf "  {\n    \"nodo\": %d,\n    \"indicativo\": \"%s\",\n    \"tipo\": \"%s\",\n    \"ubicacion\": \"%s\",\n    \"estado\": \"%s\",\n    \"hora_utc\": \"%s\"\n  }", c5, c1, tipo, c2, c3, c4
     }
 }
 END {
+    if (first) {
+        print "Error: no se encontraron estaciones válidas; se conserva el archivo anterior." > "/dev/stderr"
+        exit 1
+    }
     print "\n]"
 }
-' "$TEMP_DIR/logins.html" > "$ARCHIVO_SALIDA"
+' "$TEMP_DIR/logins.html" > "$TEMP_DIR/nodes.json"
+
+mv -f -- "$TEMP_DIR/nodes.json" "$ARCHIVO_SALIDA"
 
 TOTAL=$(grep -c '"indicativo":' "$ARCHIVO_SALIDA" || true)
 echo "¡Listo! Se guardaron $TOTAL nodos activos en '$ARCHIVO_SALIDA'."

@@ -123,9 +123,17 @@ func echoLinkFavoritos() map[string]AstDBEntry {
 	// La AMI global corresponde al servidor principal, no a los Allmon remotos.
 	entries, err := readEchoLinkFavoritos(newPrimaryNodeControl().ami)
 	if err != nil {
-		log.Printf("favoritos: EchoLink no disponible: %v", err)
+		log.Printf("favoritos: directorio EchoLink nativo no disponible; se consultará el JSON: %v", err)
 	}
-	return entries
+	if err == nil && len(entries) > 0 {
+		return entries
+	}
+	cached, cacheErr := readEchoLinkDirectory(echoLinkDirectoryPath())
+	if cacheErr != nil {
+		log.Printf("favoritos: directorio EchoLink de respaldo no disponible: %v", cacheErr)
+		return entries
+	}
+	return cached
 }
 
 func favoritoEntries() map[string]AstDBEntry {
@@ -224,7 +232,8 @@ func coincidenciasFavorito(entries map[string]AstDBEntry, query string) []AstDBE
 	for _, entry := range entries {
 		if strings.Contains(strings.ToLower(entry.Nodo), needle) ||
 			strings.Contains(strings.ToLower(entry.Callsign), needle) ||
-			strings.Contains(strings.ToLower(entry.Descripcion), needle) {
+			strings.Contains(strings.ToLower(entry.Descripcion), needle) ||
+			strings.Contains(strings.ToLower(entry.Ubicacion), needle) {
 			results = append(results, entry)
 		}
 	}

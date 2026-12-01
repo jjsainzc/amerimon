@@ -83,6 +83,10 @@ nfpms:
         dst: /usr/lib/amerimon/echolink-peerip.awk
       - src: packaging/echolink-telemetry.awk
         dst: /usr/lib/amerimon/echolink-telemetry.awk
+      - src: scripts/get_echolink_data.sh
+        dst: /usr/lib/amerimon/get_echolink_data.sh
+        file_info:
+          mode: 0755
       - src: packaging/extensions-allstar-public-patch.conf
         dst: /usr/share/amerimon/extensions-allstar-public-patch.conf
       - src: packaging/configure-pjsip.sh

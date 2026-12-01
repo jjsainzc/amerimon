@@ -56,6 +56,7 @@
           </span>
           @if (form.controls.busqueda.touched && form.controls.busqueda.invalid) { <small>{{ 'ESCRIBE_UN_NUMERO_INDICATIVO_O_DESCRIPCION_PARA_BUSCAR' | translate }}</small> }
         </label>
+        <small>{{ 'ECHOLINK_DIRECTORY_HELP' | translate }}</small>
         @if (buscando()) { <p class="fa-busqueda" role="status">{{ 'BUSCANDO_EN_ASTDB_Y_ECHOLINK' | translate }}</p> }
         @if (estadoBusqueda()) { <p class="fa-busqueda" role="status">{{ estadoBusqueda() }}</p> }
         @if (errorBusqueda()) { <p class="fa-mensaje fa-error" role="alert">{{ errorBusqueda() }}</p> }

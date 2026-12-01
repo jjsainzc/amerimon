@@ -184,9 +184,11 @@ func main() {
 	// iniciar el programador de actividad de todos los nodos StarLink
 	reconnectionCtx, stopReconnections := context.WithCancel(context.Background())
 	reconnectionsDone := controllers.StartNodeReconnectionScheduler(reconnectionCtx)
+	echoLinkDirectoryDone := controllers.StartEchoLinkDirectoryScheduler(reconnectionCtx)
 	defer func() {
 		stopReconnections()
 		<-reconnectionsDone
+		<-echoLinkDirectoryDone
 	}()
 	controllers.StartAllStarLinkActivityScheduler()
 	controllers.StartNextionSupervisor(reconnectionCtx)

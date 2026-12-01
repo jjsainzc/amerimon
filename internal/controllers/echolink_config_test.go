@@ -454,6 +454,74 @@ func TestEchoLinkForcedUnloadRequiresUnloadedStatus(t *testing.T) {
 	}
 }
 
+func TestEchoLinkRestartsOnlyItsModuleAndWaitsForRunning(t *testing.T) {
+	for _, action := range []string{"reload", "enable"} {
+		t.Run(action, func(t *testing.T) {
+			p, _ := echoLinkFixture(t)
+			state := "Running"
+			if action == "enable" {
+				state = "Not\tRunning"
+			}
+			loading := false
+			var changes []string
+			p.primary.ami = func(command string) (string, error) {
+				switch command {
+				case "module show like chan_echolink.so":
+					if state == "" {
+						return "0 modules loaded", nil
+					}
+					result := "chan_echolink.so EchoLink " + state
+					if loading {
+						state = "Running"
+					}
+					return result, nil
+				case "module unload -f chan_echolink.so":
+					state = ""
+				case "module load chan_echolink.so":
+					state, loading = "Not Running", true
+				default:
+					t.Fatalf("unexpected command (Asterisk must not restart): %s", command)
+				}
+				changes = append(changes, command)
+				return "", nil
+			}
+			c, rec := echoLinkContext(http.MethodPost, echo.Map{"action": action, "confirmation": "APPLY ECHOLINK"})
+			if err := p.activate(c); err != nil || rec.Code != 200 {
+				t.Fatalf("action=%s: %v %d %s", action, err, rec.Code, rec.Body.String())
+			}
+			if strings.Join(changes, ",") != "module unload -f chan_echolink.so,module load chan_echolink.so" {
+				t.Fatalf("wrong module lifecycle: %v", changes)
+			}
+		})
+	}
+}
+
+func TestEchoLinkRestartReportsDisabledStateWhenLoadFails(t *testing.T) {
+	p, _ := echoLinkFixture(t)
+	present := true
+	p.primary.ami = func(command string) (string, error) {
+		switch command {
+		case "module show like chan_echolink.so":
+			if present {
+				return "chan_echolink.so EchoLink Running", nil
+			}
+			return "0 modules loaded", nil
+		case "module unload -f chan_echolink.so":
+			present = false
+			return "", nil
+		case "module load chan_echolink.so":
+			return "Unable to load module", nil
+		default:
+			t.Fatalf("unexpected command: %s", command)
+			return "", nil
+		}
+	}
+	c, rec := echoLinkContext(http.MethodPost, echo.Map{"action": "reload", "confirmation": "APPLY ECHOLINK"})
+	if err := p.activate(c); err != nil || rec.Code != 502 || !strings.Contains(rec.Body.String(), `"loaded":false`) {
+		t.Fatalf("partial restart falsely reported success: %v %d %s", err, rec.Code, rec.Body.String())
+	}
+}
+
 func TestEchoLinkModuleRewritePreservesLineAndRemovesDuplicates(t *testing.T) {
 	content := "[modules]\r\nload => other.so ; keep\r\n  load => chan_echolink.so ; EchoLink\r\nnoload=chan_echolink.so\r\n[other]\r\ncustom=yes\r\n"
 	want := "[modules]\r\nload => other.so ; keep\r\n  noload => chan_echolink.so ; EchoLink\r\n[other]\r\ncustom=yes\r\n"

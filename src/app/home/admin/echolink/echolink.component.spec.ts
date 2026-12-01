@@ -298,4 +298,17 @@ describe('EchoLink administration', () => {
     expect(component.busy()).toBe(false);
     fixture.destroy(); http.verify();
   });
+
+  it('shows the actual unloaded state if restarting EchoLink fails after unloading', () => {
+    const { http, fixture, component } = setup();
+    component.pending = 'reload';
+    component.apply();
+    const request = http.expectOne('/mon/echolink/activate');
+    expect(request.request.body).toEqual({ action: 'reload', persist: false, confirmation: 'APPLY ECHOLINK' });
+    request.flush({ code: 'ECHOLINK_ACTIVATE_ERROR', loaded: false }, { status: 502, statusText: 'Error' });
+    expect(component.config()?.loaded).toBe(false);
+    expect(component.notice()).toBe('');
+    expect(component.error()).toBe('ECHOLINK_ACTIVATE_ERROR');
+    fixture.destroy(); http.verify();
+  });
 });
