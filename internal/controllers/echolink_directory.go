@@ -52,14 +52,15 @@ func readEchoLinkDirectory(path string) (map[string]AstDBEntry, error) {
 	}
 	entries := make(map[string]AstDBEntry, len(rows))
 	for _, row := range rows {
-		number, err := echoLinkDestination(row.Node.String())
+		destination, err := echoLinkDestination(row.Node.String())
 		callsign := strings.ToUpper(strings.TrimSpace(row.Callsign))
 		if err != nil || len(row.Node.String()) > 6 || callsign == "" || len(callsign) > 64 ||
 			strings.ContainsAny(callsign+row.Location, "\r\n\x00") {
 			return nil, errors.New("entrada inválida en el directorio EchoLink")
 		}
+		number := strings.TrimLeft(row.Node.String(), "0")
 		entries[number] = AstDBEntry{
-			Nodo: number, Callsign: callsign, Descripcion: "EchoLink", Ubicacion: strings.TrimSpace(row.Location),
+			Nodo: destination, Callsign: callsign, Descripcion: "EchoLink", Ubicacion: strings.TrimSpace(row.Location),
 		}
 	}
 	return entries, nil
@@ -111,11 +112,21 @@ func echoLinkDirectoryScript() (string, error) {
 
 func StartEchoLinkDirectoryScheduler(ctx context.Context) <-chan struct{} {
 	return startEchoLinkDirectoryScheduler(ctx, 15*time.Minute, func(ctx context.Context) error {
+		path := echoLinkDirectoryPath()
+		if err := backfillEchoLinkFavoritoNames(ctx, path); err != nil && !errors.Is(err, os.ErrNotExist) && ctx.Err() == nil {
+			log.Printf("favoritos: no se pudieron completar los nombres EchoLink guardados: %v", err)
+		}
 		script, err := echoLinkDirectoryScript()
 		if err != nil {
 			return err
 		}
-		return refreshEchoLinkDirectory(ctx, echoLinkDirectoryPath(), script)
+		if err := refreshEchoLinkDirectory(ctx, path, script); err != nil {
+			return err
+		}
+		if err := backfillEchoLinkFavoritoNames(ctx, path); err != nil {
+			return fmt.Errorf("completar nombres de favoritos EchoLink: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -130,7 +141,7 @@ func startEchoLinkDirectoryScheduler(ctx context.Context, interval time.Duration
 				return
 			}
 			if err := refresh(ctx); err != nil && ctx.Err() == nil {
-				log.Printf("echolink: no se pudo actualizar el directorio; se conserva el anterior: %v", err)
+				log.Printf("echolink: no se pudo completar la actualización: %v", err)
 			}
 			select {
 			case <-ctx.Done():

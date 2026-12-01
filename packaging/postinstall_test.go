@@ -8,6 +8,42 @@ import (
 	"testing"
 )
 
+func TestLocalInstallerInstallsEchoLinkDirectoryUpdater(t *testing.T) {
+	installer, err := os.ReadFile("../install.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var installLine string
+	for _, line := range strings.Split(string(installer), "\n") {
+		if strings.Contains(line, "scripts/get_echolink_data.sh") {
+			installLine = line
+			break
+		}
+	}
+	if installLine == "" {
+		t.Fatal("local installer does not install the EchoLink directory updater")
+	}
+	path := filepath.Join(t.TempDir(), "get_echolink_data.sh")
+	installLine = strings.ReplaceAll(installLine, "/usr/lib/amerimon/get_echolink_data.sh", path)
+	cmd := exec.Command("bash", "-eu", "-c", "SUDO=()\n"+installLine)
+	cmd.Dir = ".."
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("installing the updater failed: %v\n%s", err, output)
+	}
+	expected, err := os.ReadFile("../scripts/get_echolink_data.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil || string(actual) != string(expected) {
+		t.Fatalf("installed updater differs from the distributed script: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o755 {
+		t.Fatalf("installed updater is not executable with mode 0755: %v", err)
+	}
+}
+
 func TestPostinstallContinuesAfterConfigurationFailures(t *testing.T) {
 	data, err := os.ReadFile("postinstall.sh")
 	if err != nil {

@@ -3,6 +3,7 @@ package controllers
 // Este archivo implementa la consulta, búsqueda y administración de nodos favoritos.
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net"
@@ -55,22 +56,15 @@ func astdbEntries() map[string]AstDBEntry {
 
 func readEchoLinkFavoritos(command func(string) (string, error)) (map[string]AstDBEntry, error) {
 	entries := make(map[string]AstDBEntry)
-	raw, err := command("module show like chan_echolink.so")
+	control := echoLinkConfigControl{primary: primaryNodeControl{ami: command}}
+	_, running, err := control.moduleState()
 	if err != nil {
 		return nil, fmt.Errorf("consultar el módulo EchoLink: %w", err)
 	}
-	loaded := false
-	for _, line := range config.ParseAMIOutputToLines(raw) {
-		fields := strings.Fields(line)
-		if len(fields) > 0 && fields[0] == "chan_echolink.so" {
-			loaded = true
-			break
-		}
-	}
-	if !loaded {
+	if !running {
 		return entries, nil
 	}
-	raw, err = command("echolink dbdump")
+	raw, err := command("echolink dbdump")
 	if err != nil {
 		return nil, fmt.Errorf("consultar el directorio EchoLink: %w", err)
 	}
@@ -119,21 +113,36 @@ func echoLinkDestination(number string) (string, error) {
 	return fmt.Sprintf("3%06d", n), nil
 }
 
+func echoLinkDirectoryNumber(destination string) (string, bool) {
+	if len(destination) != 7 || destination[0] != '3' {
+		return "", false
+	}
+	if _, err := echoLinkDestination(destination); err != nil {
+		return "", false
+	}
+	return strings.TrimLeft(destination[1:], "0"), true
+}
+
 func echoLinkFavoritos() map[string]AstDBEntry {
 	// La AMI global corresponde al servidor principal, no a los Allmon remotos.
 	entries, err := readEchoLinkFavoritos(newPrimaryNodeControl().ami)
 	if err != nil {
 		log.Printf("favoritos: directorio EchoLink nativo no disponible; se consultará el JSON: %v", err)
 	}
-	if err == nil && len(entries) > 0 {
-		return entries
-	}
 	cached, cacheErr := readEchoLinkDirectory(echoLinkDirectoryPath())
 	if cacheErr != nil {
 		log.Printf("favoritos: directorio EchoLink de respaldo no disponible: %v", cacheErr)
 		return entries
 	}
-	return cached
+	if entries == nil {
+		entries = make(map[string]AstDBEntry)
+	}
+	for _, entry := range cached {
+		if _, exists := entries[entry.Nodo]; !exists {
+			entries[entry.Nodo] = entry
+		}
+	}
+	return entries
 }
 
 func favoritoEntries() map[string]AstDBEntry {
@@ -147,6 +156,49 @@ func favoritoEntries() map[string]AstDBEntry {
 		}
 	}
 	return entries
+}
+
+func backfillEchoLinkFavoritoNames(ctx context.Context, path string) error {
+	entries, err := readEchoLinkDirectory(path)
+	if err != nil {
+		return err
+	}
+	rows, err := config.App.DB.QueryContext(ctx,
+		`SELECT id, numero FROM favoritos WHERE TRIM(descripcion) = '' AND TRIM(descripcion_echolink) = ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var updates []favorito
+	for rows.Next() {
+		var f favorito
+		if err := rows.Scan(&f.ID, &f.Numero); err != nil {
+			return err
+		}
+		number, isEchoLink := echoLinkDirectoryNumber(f.Numero)
+		if !isEchoLink {
+			continue
+		}
+		if entry, ok := entries[number]; ok {
+			f.DescripcionDB = astdbTexto(entry)
+			updates = append(updates, f)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, f := range updates {
+		if _, err := config.App.DB.ExecContext(ctx,
+			`UPDATE favoritos SET descripcion_echolink = ? WHERE id = ? AND numero = ?
+			 AND TRIM(descripcion) = '' AND TRIM(descripcion_echolink) = ''`,
+			f.DescripcionDB, f.ID, f.Numero); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // leerFavorito enlaza, normaliza y valida el favorito solicitado; devuelve errores HTTP ante datos inválidos.
@@ -176,22 +228,41 @@ func errFavorito(err error) error {
 // ListFavoritos devuelve los nodos favoritos ordenados por descripción.
 func ListFavoritos(c echo.Context) error {
 	rows, err := config.App.DB.QueryContext(c.Request().Context(),
-		`SELECT id, numero, descripcion FROM favoritos ORDER BY descripcion COLLATE NOCASE, numero`)
+		`SELECT id, numero, descripcion, descripcion_echolink FROM favoritos ORDER BY descripcion COLLATE NOCASE, numero`)
 	if err != nil {
 		return errFavorito(err)
 	}
 	defer rows.Close()
 	entries := favoritoEntries()
 	items := []favorito{}
+	var updates []favorito
 	for rows.Next() {
 		var f favorito
-		if err := rows.Scan(&f.ID, &f.Numero, &f.Descripcion); err != nil {
+		if err := rows.Scan(&f.ID, &f.Numero, &f.Descripcion, &f.DescripcionDB); err != nil {
 			return errFavorito(err)
 		}
 		if e, ok := entries[f.Numero]; ok {
+			previous := f.DescripcionDB
 			f.DescripcionDB = astdbTexto(e)
+			if e.Descripcion == "EchoLink" && f.DescripcionDB != previous {
+				updates = append(updates, f)
+			}
 		}
 		items = append(items, f)
+	}
+	if err := rows.Err(); err != nil {
+		return errFavorito(err)
+	}
+	// SQLite usa una sola conexión; liberar la lectura antes de guardar nombres.
+	if err := rows.Close(); err != nil {
+		return errFavorito(err)
+	}
+	for _, f := range updates {
+		if _, err := config.App.DB.ExecContext(c.Request().Context(),
+			`UPDATE favoritos SET descripcion_echolink = ? WHERE id = ? AND numero = ?`,
+			f.DescripcionDB, f.ID, f.Numero); err != nil {
+			return errFavorito(err)
+		}
 	}
 	return c.JSON(http.StatusOK, items)
 }
@@ -280,7 +351,9 @@ func UpdateFavorito(c echo.Context) error {
 		return err
 	}
 	res, err := config.App.DB.ExecContext(c.Request().Context(),
-		`UPDATE favoritos SET numero = ?, descripcion = ? WHERE id = ?`, f.Numero, f.Descripcion, id)
+		`UPDATE favoritos SET numero = ?, descripcion = ?,
+		 descripcion_echolink = CASE WHEN numero = ? THEN descripcion_echolink ELSE '' END WHERE id = ?`,
+		f.Numero, f.Descripcion, f.Numero, id)
 	if err != nil {
 		return errFavorito(err)
 	}

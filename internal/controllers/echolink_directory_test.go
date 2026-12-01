@@ -40,9 +40,10 @@ func TestEchoLinkDirectoryScriptAndAtomicRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 || entries["3016813"].Callsign != "TEST-L" ||
-		entries["3000123"].Callsign != "*TEST*" ||
-		entries["3016813"].Ubicacion != `City "North" \ Desk & More` {
+	if len(entries) != 2 || entries["16813"].Callsign != "TEST-L" ||
+		entries["123"].Callsign != "*TEST*" ||
+		entries["16813"].Nodo != "3016813" || entries["123"].Nodo != "3000123" ||
+		entries["16813"].Ubicacion != `City "North" \ Desk & More` {
 		t.Fatalf("unexpected directory: %+v", entries)
 	}
 	original, err := os.ReadFile(path)
@@ -111,6 +112,39 @@ func TestEchoLinkDirectorySchedulerRefreshesAfterErrorsAndStops(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("scheduler did not stop")
+	}
+}
+
+func TestFavoritosSupplementPartialNativeEchoLinkDirectory(t *testing.T) {
+	dir := t.TempDir()
+	previous := config.App
+	t.Cleanup(func() { config.App = previous })
+	config.App.DBPath = filepath.Join(dir, "amerimon.db")
+	if err := os.WriteFile(echoLinkDirectoryPath(), []byte(`[
+		{"nodo":259075,"indicativo":"JSON-COPY","ubicacion":"Quito"},
+		{"nodo":369350,"indicativo":"*repdom*","ubicacion":"Republica Dominicana"},
+		{"nodo":16813,"indicativo":"padded-l","ubicacion":"Quito"}
+	]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	config.App.AMI.Host, config.App.AMI.Port = mockConnectionAMI(t, func(fields map[string]string) string {
+		if fields["Command"] == "module show like chan_echolink.so" {
+			return "Response: Follows\r\nOutput: chan_echolink.so Running\r\n--END COMMAND--\r\n\r\n"
+		}
+		return "Response: Follows\r\nOutput: 259075|*AMERINET*|192.0.2.1\r\nOutput: 948818|REPEATER-R|192.0.2.2\r\n--END COMMAND--\r\n\r\n"
+	})
+	config.App.AMI.User, config.App.AMI.Secret = "test", "test"
+	entries := echoLinkFavoritos()
+	if len(entries) != 4 {
+		t.Fatalf("partial native directory was not supplemented: %+v", entries)
+	}
+	for node, callsign := range map[string]string{
+		"3259075": "*AMERINET*", "3369350": "*REPDOM*",
+		"3016813": "PADDED-L", "3948818": "REPEATER-R",
+	} {
+		if got := entries[node]; got.Nodo != node || got.Callsign != callsign {
+			t.Fatalf("node %s: got %+v, want callsign %s", node, got, callsign)
+		}
 	}
 }
 

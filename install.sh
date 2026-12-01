@@ -9,7 +9,7 @@ else
 	SUDO=(sudo)
 fi
 
-for tool in npm go systemctl getent; do
+for tool in npm go systemctl getent curl awk; do
 	command -v "$tool" >/dev/null 2>&1 || { echo "No se encontró $tool." >&2; exit 1; }
 done
 command -v netstat >/dev/null 2>&1 || { echo "No se encontró netstat; instala net-tools." >&2; exit 1; }
@@ -44,6 +44,7 @@ fi
 "${SUDO[@]}" install -m 0644 packaging/merge-allstar-public.awk /usr/lib/amerimon/merge-allstar-public.awk
 "${SUDO[@]}" install -m 0644 packaging/echolink-peerip.awk /usr/lib/amerimon/echolink-peerip.awk
 "${SUDO[@]}" install -m 0644 packaging/echolink-telemetry.awk /usr/lib/amerimon/echolink-telemetry.awk
+"${SUDO[@]}" install -m 0755 scripts/get_echolink_data.sh /usr/lib/amerimon/get_echolink_data.sh
 "${SUDO[@]}" install -m 0644 packaging/configure-pjsip.sh /usr/lib/amerimon/configure-pjsip.sh
 "${SUDO[@]}" install -m 0644 packaging/pjsip-network.sh /usr/lib/amerimon/pjsip-network.sh
 "${SUDO[@]}" install -m 0644 packaging/amerimon-pjsip-firewall.service /etc/systemd/system/amerimon-pjsip-firewall.service

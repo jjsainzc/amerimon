@@ -79,9 +79,10 @@ func TestNodeReconnectionMigrationPreservesClientData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer migrated.Close()
-	var description string
-	if err := migrated.QueryRow("SELECT descripcion FROM favoritos WHERE numero = '1998'").Scan(&description); err != nil || description != "custom client node" {
-		t.Fatalf("client settings lost: %q %v", description, err)
+	var description, echoLinkDescription string
+	if err := migrated.QueryRow("SELECT descripcion, descripcion_echolink FROM favoritos WHERE numero = '1998'").Scan(
+		&description, &echoLinkDescription); err != nil || description != "custom client node" || echoLinkDescription != "" {
+		t.Fatalf("client settings lost: %q %q %v", description, echoLinkDescription, err)
 	}
 	var count int
 	if err := migrated.QueryRow("SELECT COUNT(*) FROM node_reconnections").Scan(&count); err != nil || count != 0 {
