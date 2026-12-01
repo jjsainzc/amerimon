@@ -64,6 +64,7 @@ export class EchoLinkComponent {
   readonly ports = signal<Port[]>([]);
   selected = '';
   values: Record<string, string> = {};
+  conferenceMode = false;
   readonly password = signal('');
   persist = false;
   pending: 'enable' | 'disable' | 'reload' | null = null;
@@ -152,12 +153,16 @@ export class EchoLinkComponent {
     this.selected = name;
     this.values = { ...section.values };
     delete this.values['astnode'];
+    this.values['call'] = (this.values['call'] ?? '').toUpperCase();
+    this.conferenceMode = ['yes', 'true', 'on', 'y', 't', '1'].includes((this.values['confmode'] ?? '').toLowerCase());
     this.password.set('');
   }
 
   save(): void {
     const config = this.config();
     if (!config || this.busy()) { return; }
+    this.values['call'] = (this.values['call'] ?? '').toUpperCase();
+    this.values['confmode'] = this.conferenceMode ? 'yes' : 'no';
     this.busy.set(true);
     this.error.set('');
     this.notice.set('');

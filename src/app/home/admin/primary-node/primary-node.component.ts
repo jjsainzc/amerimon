@@ -15,6 +15,7 @@ import { NoticePreferencesService } from '../../../core/services/notice-preferen
 import { NoticePreferenceComponent } from '../../../shared/notice-preference/notice-preference.component';
 import { DismissibleNoticeComponent } from '../../../shared/dismissible-notice/dismissible-notice.component';
 import { FormChanges } from '../../../core/utils/form-changes';
+import { echoLinkDestination } from '../../../core/utils/echolink-node';
 
 
 
@@ -122,6 +123,50 @@ export class PrimaryNodeComponent implements OnInit {
   callsign = '';
   motivoIndicativo = '';
   tipoIndicativo: PublicCallsignEntry['type'] = 'whitelist';
+  editandoAcceso: NodeAccessEntry | undefined;
+  editandoIndicativo: PublicCallsignEntry | undefined;
+  remotoEchoLink = false;
+
+  editarAcceso(entry: NodeAccessEntry): void {
+    if (this.guardandoAcceso()) { return; }
+    this.errorAcceso.set('');
+    this.avisoAcceso.set('');
+    this.editandoAcceso = { ...entry };
+    this.tipo = entry.type;
+    this.remoto = entry.node;
+    this.motivo = entry.reason;
+    this.remotoEchoLink = /^3\d{6}$/.test(entry.node);
+  }
+
+  editarIndicativo(entry: PublicCallsignEntry): void {
+    if (this.guardandoIndicativo()) { return; }
+    this.errorIndicativos.set('');
+    this.avisoIndicativos.set('');
+    this.editandoIndicativo = { ...entry };
+    this.tipoIndicativo = entry.type;
+    this.callsign = entry.callsign;
+    this.motivoIndicativo = entry.reason;
+  }
+
+  cancelarEdicionAcceso(): void {
+    this.editandoAcceso = undefined;
+    this.remoto = '';
+    this.motivo = '';
+    this.remotoEchoLink = false;
+  }
+
+  cancelarEdicionIndicativo(): void {
+    this.editandoIndicativo = undefined;
+    this.callsign = '';
+    this.motivoIndicativo = '';
+  }
+
+  normalizarRemotoEchoLink(): void {
+    if (this.remotoEchoLink) {
+      const node = echoLinkDestination(this.remoto);
+      if (node) { this.remoto = node; }
+    }
+  }
 
   ngOnInit(): void {
     this.cargar();
@@ -301,14 +346,13 @@ export class PrimaryNodeComponent implements OnInit {
     this.guardandoIndicativo.set(true);
     this.errorIndicativos.set('');
     this.avisoIndicativos.set('');
-    const request = eliminar ? this.service.eliminarIndicativo(entry) : this.service.guardarIndicativo(entry);
+    const request = eliminar ? this.service.eliminarIndicativo(entry) : this.service.guardarIndicativo(entry, this.editandoIndicativo);
     request.subscribe({
       next: () => {
         this.guardandoIndicativo.set(false);
         this.avisoIndicativos.set(this.translation.translate('PUBLIC_CALLSIGN_ACCESS_UPDATED'));
-        if (!eliminar) {
-          this.callsign = '';
-          this.motivoIndicativo = '';
+        if (!eliminar || (this.editandoIndicativo?.type === entry.type && this.editandoIndicativo.callsign === entry.callsign)) {
+          this.cancelarEdicionIndicativo();
         }
         this.cargarIndicativos();
       },
@@ -321,17 +365,28 @@ export class PrimaryNodeComponent implements OnInit {
 
   cambiarAcceso(entry: NodeAccessEntry, eliminar = false): void {
     if (this.guardandoAcceso() || this.guardando() || !this.nodoAcceso()) { return; }
+    if (!eliminar && this.remotoEchoLink) {
+      const number = echoLinkDestination(entry.node);
+      if (!number) {
+        this.errorAcceso.set(this.translation.translate('ECHOLINK_NODE_NUMBER_INVALID'));
+        return;
+      }
+      entry = { ...entry, node: number };
+      this.remoto = number;
+    }
     this.guardandoAcceso.set(true);
     this.errorAcceso.set('');
     this.avisoAcceso.set('');
     const solicitud = eliminar
       ? this.service.eliminarAcceso(this.nodoAcceso(), entry)
-      : this.service.guardarAcceso(this.nodoAcceso(), entry);
+      : this.service.guardarAcceso(this.nodoAcceso(), entry, this.editandoAcceso, this.remotoEchoLink);
     solicitud.subscribe({
       next: () => {
         this.guardandoAcceso.set(false);
         this.avisoAcceso.set(this.translation.translate('PRIMARY_NODE_ACCESS_UPDATED'));
-        if (!eliminar) { this.remoto = ''; this.motivo = ''; }
+        if (!eliminar || (this.editandoAcceso?.type === entry.type && this.editandoAcceso.node === entry.node)) {
+          this.cancelarEdicionAcceso();
+        }
         this.cargarAcceso();
       },
       error: (err: HttpErrorResponse) => {

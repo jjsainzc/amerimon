@@ -151,7 +151,9 @@
                 {{ (entry.type === 'whitelist' ? 'PUBLIC_CALLSIGN_WHITELIST' : 'PUBLIC_CALLSIGN_BLACKLIST') | translate }}
               </td>
               <th scope="row" [attr.data-label]="'PUBLIC_CALLSIGN_ACCESS_CALLSIGN' | translate">
-                <span [appCopy]="entry.callsign">{{ entry.callsign }}</span>
+                <span [appCopy]="entry.callsign"><button type="button" class="access-edit" (click)="editarIndicativo(entry)"
+                  [disabled]="guardandoIndicativo() || cargandoIndicativos()"
+                  [attr.aria-label]="'ACCESS_EDIT_ENTRY' | translate: { entry: entry.callsign }">{{ entry.callsign }}</button></span>
               </th>
               <td class="acceso-motivo" [attr.data-label]="'MOTIVO' | translate">{{ entry.reason }}</td>
               <td class="acceso-accion">
@@ -175,6 +177,7 @@
       type: tipoIndicativo, callsign, reason: motivoIndicativo
     })">
       <fieldset [disabled]="cargandoIndicativos() || guardandoIndicativo()">
+        @if (editandoIndicativo) { <p role="status">{{ 'ACCESS_EDITING_ENTRY' | translate: { entry: editandoIndicativo.callsign } }}</p> }
         <label>{{ 'LISTA' | translate }}
           <select name="tipoIndicativo" [(ngModel)]="tipoIndicativo">
             <option value="whitelist">{{ 'PUBLIC_CALLSIGN_WHITELIST' | translate }}</option>
@@ -183,15 +186,16 @@
         </label>
         <label>{{ 'PUBLIC_CALLSIGN_ACCESS_CALLSIGN' | translate }}
           <span class="clipboard-field" [appCopy]="callsign">
-            <input name="callsign" [(ngModel)]="callsign" required pattern="[A-Za-z0-9\x2F\x2D]{3,64}" maxlength="64" autocomplete="off" />
+            <input name="callsign" [ngModel]="callsign" (ngModelChange)="callsign = $event.toUpperCase()" required pattern="[A-Za-z0-9\x2F\x2D]{3,64}" maxlength="64" autocomplete="off" />
           </span>
         </label>
         <label>{{ 'MOTIVO' | translate }}
           <input name="motivoIndicativo" [(ngModel)]="motivoIndicativo" required maxlength="200" autocomplete="off" />
         </label>
         <button type="submit" [disabled]="callsignForm.invalid || guardandoIndicativo()">
-          {{ 'PUBLIC_CALLSIGN_ACCESS_ADD' | translate }}
+          {{ (editandoIndicativo ? 'GUARDAR' : 'PUBLIC_CALLSIGN_ACCESS_ADD') | translate }}
         </button>
+        @if (editandoIndicativo) { <button type="button" (click)="cancelarEdicionIndicativo()">{{ 'CANCELAR' | translate }}</button> }
       </fieldset>
     </form>
   </details>
@@ -258,7 +262,12 @@
         @for (entry of entradas(); track entry.type + ':' + entry.node) {
           <tr>
             <td [attr.data-label]="'LISTA' | translate">{{ entry.type === 'allowlist' ? ('PERMITIDOS' | translate) : ('BLOQUEADOS' | translate) }}</td>
-            <th scope="row" [attr.data-label]="'NODO_INDICATIVO' | translate"><span [appCopy]="entry.node">{{ entry.node }}</span></th>
+            <th scope="row" [attr.data-label]="'NODO_INDICATIVO' | translate">
+              <span [appCopy]="entry.node"><button type="button" class="access-edit" (click)="editarAcceso(entry)"
+                [disabled]="guardandoAcceso() || guardando() || cargandoAcceso()"
+                [attr.aria-label]="'ACCESS_EDIT_ENTRY' | translate: { entry: entry.node }">{{ entry.node }}</button></span>
+              @if (entry.node.length === 7 && entry.node.startsWith('3')) { <small>EchoLink</small> }
+            </th>
             <td class="acceso-motivo" [attr.data-label]="'MOTIVO' | translate">{{ entry.reason }}</td>
             <td class="acceso-accion">
               <button type="button" (click)="cambiarAcceso(entry, true)"
@@ -279,6 +288,7 @@
   </div>
   <form #accessForm="ngForm" (ngSubmit)="cambiarAcceso({ type: tipo, node: remoto, reason: motivo })">
     <fieldset [disabled]="cargandoAcceso() || guardandoAcceso() || guardando() || !nodoAcceso()">
+      @if (editandoAcceso) { <p role="status">{{ 'ACCESS_EDITING_ENTRY' | translate: { entry: editandoAcceso.node } }}</p> }
       <label>{{ 'LISTA' | translate }}
         <select name="tipo" [(ngModel)]="tipo">
           <option value="allowlist">{{ 'PERMITIDOS' | translate }}</option>
@@ -286,12 +296,15 @@
         </select>
       </label>
       <label>{{ 'NODO_REMOTO_O_INDICATIVO' | translate }}
-        <span class="clipboard-field" [appCopy]="remoto"><input name="remoto" [(ngModel)]="remoto" required pattern="([0-9]{1,7}|[A-Za-z0-9\x2F\x2D]{3,64})" maxlength="64" autocomplete="off" /></span>
+        <span class="clipboard-field" [appCopy]="remoto"><input name="remoto" [(ngModel)]="remoto" (blur)="normalizarRemotoEchoLink()" required pattern="([0-9]{1,7}|[A-Za-z0-9\x2F\x2D]{3,64})" maxlength="64" autocomplete="off" /></span>
       </label>
+      <label class="checkbox-label"><input type="checkbox" name="remotoEchoLink" [(ngModel)]="remotoEchoLink" (change)="normalizarRemotoEchoLink()" />{{ 'ACCESS_ECHOLINK_NUMBER' | translate }}</label>
+      @if (remotoEchoLink) { <small>{{ 'ACCESS_ECHOLINK_NUMBER_HELP' | translate }}</small> }
       <label>{{ 'MOTIVO_OPCIONAL' | translate }}
         <input name="motivo" [(ngModel)]="motivo" maxlength="200" autocomplete="off" />
       </label>
-      <button type="submit" [disabled]="accessForm.invalid || guardandoAcceso()">{{ 'AGREGAR_O_ACTUALIZAR_ENTRADA' | translate }}</button>
+      <button type="submit" [disabled]="accessForm.invalid || guardandoAcceso()">{{ (editandoAcceso ? 'GUARDAR' : 'AGREGAR_O_ACTUALIZAR_ENTRADA') | translate }}</button>
+      @if (editandoAcceso) { <button type="button" (click)="cancelarEdicionAcceso()">{{ 'CANCELAR' | translate }}</button> }
     </fieldset>
   </form>
   </details>

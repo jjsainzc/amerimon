@@ -1,4 +1,10 @@
 {
+  "ACCESS_EDIT_ENTRY": "Editar {{entry}}",
+  "ACCESS_EDITING_ENTRY": "Editando: {{entry}}",
+  "ACCESS_ECHOLINK_NUMBER": "Número de EchoLink",
+  "ACCESS_ECHOLINK_NUMBER_HELP": "Se añade el prefijo 3 y ceros hasta obtener 7 dígitos. Ejemplo: 16813 → 3016813.",
+  "ECHOLINK_NODE_NUMBER_INVALID": "Introduce un número EchoLink de 1 a 6 dígitos, mayor que cero, o un destino de 7 dígitos con prefijo 3.",
+  "ECHOLINK_CONFERENCE_MODE": "Modo conferencia",
   "PASSWORD_TOOLS_NAV": "Contraseñas",
   "PASSWORD_TOOLS_TITLE": "Herramientas de contraseñas",
   "PASSWORD_TOOLS_DESCRIPTION": "Genera una contraseña y revisa su puntuación, adiciones y deducciones con el mismo medidor.",

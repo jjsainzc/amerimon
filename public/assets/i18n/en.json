@@ -1,4 +1,10 @@
 {
+  "ACCESS_EDIT_ENTRY": "Edit {{entry}}",
+  "ACCESS_EDITING_ENTRY": "Editing: {{entry}}",
+  "ACCESS_ECHOLINK_NUMBER": "EchoLink number",
+  "ACCESS_ECHOLINK_NUMBER_HELP": "Adds prefix 3 and leading zeros to make 7 digits. Example: 16813 → 3016813.",
+  "ECHOLINK_NODE_NUMBER_INVALID": "Enter a positive EchoLink number of 1 to 6 digits, or a 7-digit destination with prefix 3.",
+  "ECHOLINK_CONFERENCE_MODE": "Conference mode",
   "PASSWORD_TOOLS_NAV": "Password tools",
   "PASSWORD_TOOLS_TITLE": "Password tools",
   "PASSWORD_TOOLS_DESCRIPTION": "Generate a password and review its score, additions, and deductions with the same strength meter.",

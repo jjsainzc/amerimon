@@ -12,6 +12,7 @@ import { LoadingIndicatorComponent } from '../../../shared/loading-indicator/loa
 import { TranslatePipe } from '../../../core/pipes/translate.pipe';
 import { DismissibleNoticeComponent } from '../../../shared/dismissible-notice/dismissible-notice.component';
 import { FormChanges } from '../../../core/utils/form-changes';
+import { echoLinkDestination } from '../../../core/utils/echolink-node';
 
 @Component({
   selector: 'app-favoritos-admin',
@@ -218,9 +219,15 @@ export class FavoritosAdminComponent implements OnInit {
   /** Selecciona el nodo del directorio que se guardará como favorito. */
   elegirCoincidencia(coincidencia: AstdbCoincidencia): void {
     this.avisoBusqueda.set('');
-    this.nodoSeleccionado.set(coincidencia.nodo);
+    const node = coincidencia.descripcion === 'EchoLink'
+      ? echoLinkDestination(coincidencia.nodo) : coincidencia.nodo;
+    if (!node) {
+      this.errorBusqueda.set(this.translation.translate('ECHOLINK_NODE_NUMBER_INVALID'));
+      return;
+    }
+    this.nodoSeleccionado.set(node);
     this.sugerida.set(this.textoCoincidencia(coincidencia));
-    this.estadoBusqueda.set(this.translation.translate('NODO_SELECCIONADO', { nodo: coincidencia.nodo }));
+    this.estadoBusqueda.set(this.translation.translate('NODO_SELECCIONADO', { nodo: node }));
     this.coincidencias.set([]);
   }
 

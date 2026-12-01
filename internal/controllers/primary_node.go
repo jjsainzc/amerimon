@@ -691,7 +691,9 @@ func (p primaryNodeControl) getAccess(c echo.Context) error {
 // changeAccess maneja la solicitud para agregar, actualizar o eliminar una entrada de acceso para un nodo principal, según el parámetro remove.
 func (p primaryNodeControl) changeAccess(c echo.Context, remove bool) error {
 	var req struct {
-		Primary string `json:"primary_node"`
+		Primary  string           `json:"primary_node"`
+		EchoLink bool             `json:"echolink"`
+		Previous *nodeAccessEntry `json:"previous,omitempty"`
 		nodeAccessEntry
 	}
 	if err := c.Bind(&req); err != nil {
@@ -699,6 +701,13 @@ func (p primaryNodeControl) changeAccess(c echo.Context, remove bool) error {
 	}
 	req.Node = strings.ToUpper(strings.TrimSpace(req.Node))
 	req.Reason = strings.TrimSpace(req.Reason)
+	if req.EchoLink && !remove {
+		var err error
+		req.Node, err = echoLinkDestination(req.Node)
+		if err != nil {
+			return apiError(http.StatusBadRequest, err.Error())
+		}
+	}
 	if !systemControlLock.TryLock() {
 		return apiError(http.StatusConflict, "Hay otra operación de configuración o mantenimiento en curso")
 	}
@@ -713,6 +722,26 @@ func (p primaryNodeControl) changeAccess(c echo.Context, remove bool) error {
 	if err := validateNodeAccess(req.nodeAccessEntry, node); err != nil {
 		return apiError(http.StatusBadRequest, err.Error())
 	}
+	if !remove && req.Previous != nil {
+		if err := validateNodeAccess(*req.Previous, node); err != nil {
+			return apiError(http.StatusBadRequest, err.Error())
+		}
+		entries, err := p.access(node)
+		if err != nil {
+			return primaryNodeError("No se pudo verificar la entrada original", err)
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Type == req.Previous.Type && entry.Node == req.Previous.Node {
+				found = entry.Reason == req.Previous.Reason
+			} else if entry.Type == req.Type && entry.Node == req.Node {
+				return apiError(http.StatusConflict, "El destino ya existe en esta lista")
+			}
+		}
+		if !found {
+			return apiError(http.StatusConflict, "La entrada cambió. Recarga la lista")
+		}
+	}
 	if remove {
 		err = p.removeAccess(node, req.nodeAccessEntry)
 	} else {
@@ -720,6 +749,11 @@ func (p primaryNodeControl) changeAccess(c echo.Context, remove bool) error {
 	}
 	if err != nil {
 		return primaryNodeError("No se pudo actualizar la lista de acceso", err)
+	}
+	if !remove && req.Previous != nil && (req.Previous.Type != req.Type || req.Previous.Node != req.Node) {
+		if err := p.removeAccess(node, *req.Previous); err != nil {
+			return primaryNodeError("Se guardó la entrada nueva pero no se pudo eliminar la anterior. Recarga la lista", err)
+		}
 	}
 	log.Printf("primary node: lista actualizada nodo=%s lista=%s remoto=%s eliminar=%t", node, req.Type, req.Node, remove)
 	return c.JSON(http.StatusOK, echo.Map{"status": "ok"})

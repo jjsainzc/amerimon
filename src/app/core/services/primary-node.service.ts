@@ -78,8 +78,10 @@ export class PrimaryNodeService {
     return this.http.get<{ node: string; entries: NodeAccessEntry[] }>(`${this.url}/access`);
   }
 
-  guardarAcceso(primary_node: string, entry: NodeAccessEntry) {
-    return this.http.put(`${this.url}/access`, { primary_node, ...entry });
+  guardarAcceso(primary_node: string, entry: NodeAccessEntry, previous?: NodeAccessEntry, echolink = false) {
+    return this.http.put(`${this.url}/access`, {
+      primary_node, ...entry, ...(previous ? { previous } : {}), ...(echolink ? { echolink } : {})
+    });
   }
 
   eliminarAcceso(primary_node: string, entry: NodeAccessEntry) {
@@ -104,8 +106,8 @@ export class PrimaryNodeService {
     return this.http.get<{ entries: PublicCallsignEntry[] }>(`${this.url}/public-access`);
   }
 
-  guardarIndicativo(entry: PublicCallsignEntry) {
-    return this.http.put(`${this.url}/public-access`, entry);
+  guardarIndicativo(entry: PublicCallsignEntry, previous?: PublicCallsignEntry) {
+    return this.http.put(`${this.url}/public-access`, { ...entry, ...(previous ? { previous } : {}) });
   }
 
   eliminarIndicativo(entry: PublicCallsignEntry) {

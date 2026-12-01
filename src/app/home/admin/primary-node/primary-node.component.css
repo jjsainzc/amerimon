@@ -27,6 +27,9 @@ button:disabled { opacity: .55; cursor: default; }
 .acceso-motivo { width: 100%; min-width: 8rem; overflow-wrap: anywhere; }
 .acceso-accion { text-align: right; white-space: nowrap; }
 .acceso-accion button { padding: .25rem .5rem; font-size: inherit; }
+.access-edit { border: 0; background: transparent; padding: 0; color: #8dcfff; text-align: left; text-decoration: underline; }
+.checkbox-label { display: flex; align-items: center; gap: .5rem; }
+.checkbox-label input { width: auto; }
 .confirmacion { margin-top: 1rem; padding: 1rem; border: 1px solid #ffb74d; border-radius: 6px; }
 .error { color: #ff8a80; }
 .ok { color: #81c784; }

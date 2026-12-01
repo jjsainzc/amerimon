@@ -113,6 +113,87 @@ func setupRPTSafetyTest(t *testing.T, respond func(map[string]string) string) al
 	return allmonInstance{Node: "50001", Host: host, Port: port, User: "test", Secret: "test"}
 }
 
+func TestEchoLinkSelfConnectionGuard(t *testing.T) {
+	for _, tt := range []struct {
+		name, remote, module, content string
+		remoteServer                  bool
+		wantStatus                    int
+	}{
+		{name: "own padded EchoLink", remote: "3016813", module: "chan_echolink.so EchoLink Running", wantStatus: http.StatusConflict},
+		{name: "another EchoLink", remote: "3000123", module: "chan_echolink.so EchoLink Running"},
+		{name: "ordinary AllStar number", remote: "30168"},
+		{name: "disabled module", remote: "3016813", module: "0 modules loaded"},
+		{name: "remote server uses its own config", remote: "3016813", remoteServer: true},
+		{name: "unreadable config", remote: "3016813", module: "chan_echolink.so EchoLink Running", content: "missing", wantStatus: http.StatusServiceUnavailable},
+		{name: "included config needs manual verification", remote: "3016813", module: "chan_echolink.so EchoLink Running", content: "#include custom.conf\n", wantStatus: http.StatusServiceUnavailable},
+		{name: "module query fails", remote: "3016813", module: "error", wantStatus: http.StatusBadGateway},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var commands []string
+			selected := setupRPTSafetyTest(t, func(fields map[string]string) string {
+				commands = append(commands, fields["Command"])
+				if fields["Command"] != "module show like chan_echolink.so" {
+					t.Errorf("unexpected command: %s", fields["Command"])
+				}
+				if tt.module == "error" {
+					return "Response: Error\r\nMessage: unavailable\r\n\r\n"
+				}
+				return "Response: Follows\r\nOutput: " + tt.module + "\r\n--END COMMAND--\r\n\r\n"
+			})
+			if tt.remoteServer {
+				selected.Host = "192.0.2.99"
+			}
+			content := tt.content
+			if content == "" {
+				content = "[el0]\nnode=16813\nastnode=50001\ncallsign=TEST-L\npassword=test\n"
+			}
+			if content != "missing" {
+				if err := os.WriteFile(filepath.Join(filepath.Dir(config.App.AMI.RPTConfigPath), "echolink.conf"), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			status, err := validateEchoLinkSelfConnection(selected, tt.remote)
+			if status != tt.wantStatus || (err != nil) != (tt.wantStatus != 0) {
+				t.Fatalf("status=%d err=%v; want %d", status, err, tt.wantStatus)
+			}
+			if (tt.remoteServer || len(tt.remote) != 7) && len(commands) != 0 {
+				t.Fatalf("queried local AMI unnecessarily: %v", commands)
+			}
+		})
+	}
+}
+
+func TestConnectionAPIsRejectOwnEchoLinkBeforeDisconnect(t *testing.T) {
+	for _, add := range []bool{false, true} {
+		t.Run(fmt.Sprintf("add=%t", add), func(t *testing.T) {
+			selected := setupRPTSafetyTest(t, func(fields map[string]string) string {
+				if fields["Command"] != "module show like chan_echolink.so" {
+					t.Errorf("connection/disconnection must not run: %s", fields["Command"])
+				}
+				return "Response: Follows\r\nOutput: chan_echolink.so EchoLink Running\r\n--END COMMAND--\r\n\r\n"
+			})
+			if err := os.WriteFile(filepath.Join(filepath.Dir(config.App.AMI.RPTConfigPath), "echolink.conf"),
+				[]byte("[el0]\nnode=16813\nastnode=50001\ncallsign=TEST-L\npassword=test\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			body := map[string]any{
+				"local_node": selected.Node, "remote_node": "3016813", "action": "connect",
+				"mode": "monitor", "disconnect_before_connect": true,
+			}
+			c, rec := nodeTestContext(http.MethodPost, body)
+			var err error
+			if add {
+				err = AddNodeConnection(c)
+			} else {
+				err = ExecuteSupermonCommand(c)
+			}
+			if err != nil || rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "EchoLink") {
+				t.Fatalf("err=%v response=%d %s", err, rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestConnectionAPIsRejectVisibleLoops(t *testing.T) {
 	for _, test := range []struct {
 		name, local, remote string

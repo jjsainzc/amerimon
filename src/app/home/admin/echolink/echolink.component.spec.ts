@@ -38,7 +38,10 @@ describe('EchoLink administration', () => {
     }
     http.expectOne('/mon/echolink/config').flush({
       path: '/etc/asterisk/echolink.conf', astnode: '616262', revision: 'revision', loaded: true,
-      sections: [{ section: 'el0', password_set: true, values: { call: 'TEST-L', astnode: '12345' } }],
+      sections: [
+        { section: 'el0', password_set: true, values: { call: 'TEST-L', astnode: '12345' } },
+        { section: 'el1', password_set: true, values: { call: '*conference*', confmode: 'yes' } },
+      ],
     });
     return { http, fixture, component: fixture.componentInstance };
   }
@@ -166,6 +169,43 @@ describe('EchoLink administration', () => {
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('form .notice')?.textContent).toContain('ECHOLINK_SAVED');
     http.expectNone('/mon/echolink/activate');
+    fixture.destroy(); http.verify();
+  });
+
+  it('edits conference mode per section and uppercases typed calls before saving', async () => {
+    const { http, fixture, component } = setup();
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    const call = fixture.nativeElement.querySelector('.fields input') as HTMLInputElement;
+    const checkbox = fixture.nativeElement.querySelector('input[name="confmode"]') as HTMLInputElement;
+    expect(checkbox.checked).toBe(false);
+    call.value = '*conferencia*';
+    call.dispatchEvent(new Event('input'));
+    checkbox.click();
+    await fixture.whenStable();
+    expect(call.value).toBe('*CONFERENCIA*');
+    expect(component.values['call']).toBe('*CONFERENCIA*');
+    expect(checkbox.checked).toBe(true);
+    component.save();
+    const request = http.expectOne({ method: 'PUT', url: '/mon/echolink/config' });
+    expect(request.request.body.values).toMatchObject({ call: '*CONFERENCIA*', confmode: 'yes' });
+    request.flush({ revision: 'next' });
+
+    component.select('el1');
+    await fixture.whenStable();
+    expect(checkbox.checked).toBe(true);
+    expect(call.value).toBe('*CONFERENCE*');
+    checkbox.click();
+    await fixture.whenStable();
+    component.save();
+    const disable = http.expectOne({ method: 'PUT', url: '/mon/echolink/config' });
+    expect(disable.request.body).toMatchObject({
+      section: 'el1', revision: 'next', values: { call: '*CONFERENCE*', confmode: 'no' },
+    });
+    disable.flush({ revision: 'last' });
+    component.select('el0');
+    await fixture.whenStable();
+    expect(checkbox.checked).toBe(true);
     fixture.destroy(); http.verify();
   });
 

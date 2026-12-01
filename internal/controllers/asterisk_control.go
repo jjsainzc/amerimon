@@ -262,6 +262,12 @@ func ExecuteSupermonCommand(c echo.Context) error {
 		recordAsteriskOperation(c.Request().Context(), request.Action, request.LocalNode, request.RemoteNode, "", request.Permanent, command, "connection_rejected", "No se permite enlazar un nodo consigo mismo", startedAt)
 		return c.JSON(http.StatusConflict, echo.Map{"status": "error", "message": "Conexión rechazada: un nodo no puede enlazarse consigo mismo"})
 	}
+	if request.DisconnectBeforeConnect && isRPTConnectionAction(request.Action) {
+		if status, err := validateEchoLinkSelfConnection(instance, request.RemoteNode); err != nil {
+			recordAsteriskOperation(c.Request().Context(), request.Action, request.LocalNode, request.RemoteNode, "", request.Permanent, command, "connection_rejected", err.Error(), startedAt)
+			return c.JSON(status, echo.Map{"status": "error", "message": err.Error()})
+		}
+	}
 	if request.DisconnectBeforeConnect {
 		disconnectStartedAt := time.Now()
 		err := disconnectRPTConnections(c.Request().Context(), instance, 15*time.Second)

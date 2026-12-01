@@ -105,6 +105,24 @@ func TestReadEchoLinkFavoritos(t *testing.T) {
 				if entries[want.Nodo] != want {
 					t.Fatalf("entry = %+v, want %+v", entries[want.Nodo], want)
 				}
+				if got := entries["3012345"]; got.Nodo != "3012345" || got.Callsign != "HC1LNM-L" {
+					t.Fatalf("short EchoLink number was not padded: %+v", got)
+				}
+			}
+		})
+	}
+}
+
+func TestEchoLinkDestination(t *testing.T) {
+	for _, tt := range []struct{ input, want string }{
+		{"16813", "3016813"}, {"3016813", "3016813"}, {"1", "3000001"},
+		{"000123", "3000123"}, {"999999", "3999999"}, {" 16813 ", "3016813"},
+		{"", ""}, {"0", ""}, {"3000000", ""}, {"1000000", ""}, {"-1", ""}, {"CALL", ""},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			got, err := echoLinkDestination(tt.input)
+			if got != tt.want || (err != nil) != (tt.want == "") {
+				t.Fatalf("echoLinkDestination(%q) = %q, %v; want %q", tt.input, got, err, tt.want)
 			}
 		})
 	}

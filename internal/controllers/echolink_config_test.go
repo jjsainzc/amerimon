@@ -205,6 +205,106 @@ func TestEchoLinkSaveWritesAllFormFieldsAndPreservesOtherConfiguration(t *testin
 	}
 }
 
+func TestEchoLinkConferenceModeAndCallsign(t *testing.T) {
+	p, values := echoLinkFixture(t)
+	data, err := os.ReadFile(p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := strings.Replace(string(data), "[el1]\n", "[el1]\nconfmode=yes\n", 1)
+	if err := os.WriteFile(p.path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sections, err := p.sections(original)
+	if err != nil || sections[0].Values["confmode"] != "" || sections[1].Values["confmode"] != "yes" {
+		t.Fatalf("conference mode not read per section: %v %+v", err, sections)
+	}
+
+	values["call"] = "*conferencia*"
+	values["confmode"] = "yes"
+	req := echoLinkRequest{Section: "el0", AstNode: "616262", Revision: echoLinkRevision([]byte(original)), Values: values}
+	c, rec := echoLinkContext(http.MethodPut, req)
+	if err := p.save(c); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("enable conference mode: %v %d %s", err, rec.Code, rec.Body)
+	}
+	saved, err := os.ReadFile(p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections, err = p.sections(string(saved))
+	if err != nil || sections[0].Values["call"] != "*CONFERENCIA*" || sections[0].Values["confmode"] != "yes" ||
+		sections[1].Values["confmode"] != "yes" || !strings.Contains(string(saved), "custom=keep") ||
+		!strings.Contains(string(saved), "[el1]\nconfmode=yes\npwd=other-placeholder\ncustom=untouched") {
+		t.Fatalf("incorrect saved configuration: %v %s", err, saved)
+	}
+	var response struct {
+		Revision string `json:"revision"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil || response.Revision != echoLinkRevision(saved) {
+		t.Fatalf("incorrect saved revision: %v", err)
+	}
+	c, rec = echoLinkContext(http.MethodPut, req)
+	if err := p.save(c); err != nil || rec.Code != http.StatusConflict {
+		t.Fatalf("stale save accepted: %v %d", err, rec.Code)
+	}
+
+	req.Revision = response.Revision
+	values["call"] = "test-l"
+	values["confmode"] = "no"
+	c, rec = echoLinkContext(http.MethodPut, req)
+	if err := p.save(c); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("disable conference mode: %v %d %s", err, rec.Code, rec.Body)
+	}
+	saved, err = os.ReadFile(p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections, err = p.sections(string(saved))
+	if err != nil || sections[0].Values["call"] != "TEST-L" || sections[0].Values["confmode"] != "no" ||
+		sections[1].Values["confmode"] != "yes" {
+		t.Fatalf("incorrect disabled configuration: %v %s", err, saved)
+	}
+
+	// Older clients that omit the new field must not change its existing value.
+	delete(values, "confmode")
+	req.Revision = echoLinkRevision(saved)
+	c, rec = echoLinkContext(http.MethodPut, req)
+	if err := p.save(c); err != nil || rec.Code != http.StatusOK {
+		t.Fatalf("legacy save: %v %d", err, rec.Code)
+	}
+	saved, err = os.ReadFile(p.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sections, err = p.sections(string(saved))
+	if err != nil || sections[0].Values["confmode"] != "no" {
+		t.Fatalf("legacy save changed conference mode: %v", err)
+	}
+}
+
+func TestEchoLinkConferenceValidation(t *testing.T) {
+	_, values := echoLinkFixture(t)
+	for _, call := range []string{"*CONFERENCIA*", "*CONF-1_TEST*", "TEST-L"} {
+		values["call"] = call
+		if err := validateEchoLinkValues(values); err != nil {
+			t.Errorf("valid call %q rejected: %v", call, err)
+		}
+	}
+	for _, call := range []string{"**", "*CONF", "CONF*", "*BAD CALL*", "*CONF*extra"} {
+		values["call"] = call
+		if err := validateEchoLinkValues(values); err == nil {
+			t.Errorf("invalid call %q accepted", call)
+		}
+	}
+	values["call"] = "TEST-L"
+	for _, mode := range []string{"", "true", "yes\nother=1"} {
+		values["confmode"] = mode
+		if err := validateEchoLinkValues(values); err == nil {
+			t.Errorf("invalid conference mode %q accepted", mode)
+		}
+	}
+}
+
 func TestEchoLinkPermanentDisableWithArrowAssignments(t *testing.T) {
 	p, _ := echoLinkFixture(t)
 	original := "[modules]\nautoload => yes\nload=> app_system.so\nload=> app_transfer.so\nload=> chan_echolink.so\nnoload => other.so\n"

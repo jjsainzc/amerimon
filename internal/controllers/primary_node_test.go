@@ -354,6 +354,64 @@ func TestPrimaryNodeAccessReadWriteAndDelete(t *testing.T) {
 	}
 }
 
+func TestPrimaryAccessEditingAndEchoLinkFormatting(t *testing.T) {
+	for _, callsign := range []bool{false, true} {
+		t.Run(fmt.Sprintf("callsign=%t", callsign), func(t *testing.T) {
+			p, database, _ := primaryNodeFixture(t)
+			oldKey, newKey := "allowlist/616265/448511", "denylist/616265/3016813"
+			previous := map[string]string{"type": "allowlist", "node": "448511", "reason": "Permitido para pruebas"}
+			body := map[string]any{
+				"primary_node": "616265", "type": "denylist", "node": "16813", "reason": "Updated",
+				"echolink": true, "previous": previous,
+			}
+			change := p.changeAccess
+			if callsign {
+				oldKey, newKey = "whitelist/TEST1", "blacklist/TEST2"
+				database[oldKey] = "Old"
+				body = map[string]any{
+					"type": "blacklist", "callsign": "test2", "reason": "Updated",
+					"previous": publicCallsignEntry{Type: "whitelist", Callsign: "TEST1", Reason: "Old"},
+				}
+				change = p.changePublicAccess
+			}
+			c, _ := nodeTestContext(http.MethodPut, body)
+			if err := change(c, false); err != nil {
+				t.Fatal(err)
+			}
+			if database[newKey] != "Updated" {
+				t.Fatalf("new entry missing: %v", database)
+			}
+			if _, exists := database[oldKey]; exists {
+				t.Fatalf("previous entry not removed: %v", database)
+			}
+			// Una segunda edición con la revisión anterior no debe sobrescribir lo guardado.
+			body["reason"] = "Stale"
+			c, _ = nodeTestContext(http.MethodPut, body)
+			if err := change(c, false); err == nil {
+				t.Fatal("stale edit should fail")
+			}
+			if database[newKey] != "Updated" {
+				t.Fatal("stale edit modified the destination")
+			}
+		})
+	}
+}
+
+func TestPrimaryAccessEditingRejectsDestinationCollision(t *testing.T) {
+	p, database, _ := primaryNodeFixture(t)
+	database["allowlist/616265/3016813"] = "Keep"
+	c, _ := nodeTestContext(http.MethodPut, map[string]any{
+		"primary_node": "616265", "type": "allowlist", "node": "16813", "echolink": true, "reason": "Overwrite",
+		"previous": nodeAccessEntry{Type: "allowlist", Node: "448511", Reason: "Permitido para pruebas"},
+	})
+	if err := p.changeAccess(c, false); err == nil {
+		t.Fatal("destination collision should fail")
+	}
+	if database["allowlist/616265/3016813"] != "Keep" || database["allowlist/616265/448511"] != "Permitido para pruebas" {
+		t.Fatalf("collision changed existing entries: %v", database)
+	}
+}
+
 func TestPrimaryPublicAccessReadWriteDeleteAndValidation(t *testing.T) {
 	p, _, _ := primaryNodeFixture(t)
 	var commands []string

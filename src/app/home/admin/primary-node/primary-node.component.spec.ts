@@ -43,6 +43,69 @@ describe('Primary node administration', () => {
     return { fixture, http, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement };
   }
 
+  it('loads either access entry into its editor, then saves changes against the original key', async () => {
+    const { fixture, http, component, element } = await crear();
+    const nodeEntry = { type: 'denylist' as const, node: '3016813', reason: 'Existing node' };
+    const callsignEntry = { type: 'blacklist' as const, callsign: 'TEST2', reason: 'Existing callsign' };
+    component.entradas.set([nodeEntry]);
+    component.indicativos.set([callsignEntry]);
+    fixture.detectChanges();
+    expect(element.querySelectorAll('.acceso-tabla .clipboard-copy').length).toBe(2);
+    expect(element.querySelector('.acceso-tabla button button')).toBeNull();
+    const editButtons = element.querySelectorAll<HTMLButtonElement>('.access-edit');
+    editButtons[0].click();
+    editButtons[1].click();
+    fixture.detectChanges();
+    expect([component.tipo, component.remoto, component.motivo, component.remotoEchoLink])
+      .toEqual(['denylist', '3016813', 'Existing node', true]);
+    expect([component.tipoIndicativo, component.callsign, component.motivoIndicativo])
+      .toEqual(['blacklist', 'TEST2', 'Existing callsign']);
+    expect(element.textContent).toContain('Editando: TEST2');
+    component.cambiarIndicativo({ type: 'whitelist', callsign: 'TEST3', reason: 'Changed callsign' });
+    const request = http.expectOne(`${url}/public-access`);
+    expect(request.request.body).toEqual({
+      type: 'whitelist', callsign: 'TEST3', reason: 'Changed callsign', previous: callsignEntry
+    });
+    request.flush({});
+    http.expectOne(`${url}/public-access`).flush({ entries: [] });
+    component.cambiarAcceso({ type: 'allowlist', node: '123', reason: 'Changed node' });
+    const access = http.expectOne(`${url}/access`);
+    expect(access.request.body).toEqual({
+      primary_node: config.node, type: 'allowlist', node: '3000123', reason: 'Changed node',
+      previous: nodeEntry, echolink: true
+    });
+    access.flush({});
+    http.expectOne(`${url}/access`).flush({ node: config.node, entries: [] });
+    expect(component.editandoAcceso).toBeUndefined();
+    expect(component.editandoIndicativo).toBeUndefined();
+    http.verify();
+  });
+
+  it('pads only EchoLink entries, reports invalid numbers and can cancel without saving', async () => {
+    const { http, component } = await crear();
+    component.remotoEchoLink = true;
+    component.cambiarAcceso({ type: 'allowlist', node: '16813', reason: '' });
+    const request = http.expectOne(`${url}/access`);
+    expect(request.request.body.node).toBe('3016813');
+    request.flush({});
+    http.expectOne(`${url}/access`).flush({ node: config.node, entries: [] });
+    component.remotoEchoLink = true;
+    component.cambiarAcceso({ type: 'allowlist', node: 'CALL', reason: '' });
+    expect(component.errorAcceso()).toContain('EchoLink');
+    http.expectNone(`${url}/access`);
+    component.editarAcceso({ type: 'denylist', node: '448511', reason: 'Keep' });
+    expect(component.remotoEchoLink).toBe(false);
+    component.cancelarEdicionAcceso();
+    expect(component.remoto).toBe('');
+    expect(component.editandoAcceso).toBeUndefined();
+    component.cambiarAcceso({ type: 'allowlist', node: '448511', reason: '' });
+    const ordinary = http.expectOne(`${url}/access`);
+    expect(ordinary.request.body).toEqual({ primary_node: config.node, type: 'allowlist', node: '448511', reason: '' });
+    ordinary.flush({});
+    http.expectOne(`${url}/access`).flush({ node: config.node, entries: [] });
+    http.verify();
+  });
+
   it('tracks configuration and AMI independently and ignores network calculator-only edits', async () => {
     const { fixture, http, component, element } = await crear();
     const saves = element.querySelectorAll<HTMLButtonElement>('button[type="submit"]');

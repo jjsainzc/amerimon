@@ -21,6 +21,9 @@
         @for (group of groups; track group.label) {
           <fieldset>
             <legend>{{ group.label | translate }}</legend>
+            @if (group.label === 'ECHOLINK_IDENTITY') {
+              <label class="check"><input type="checkbox" name="confmode" [(ngModel)]="conferenceMode" />{{ 'ECHOLINK_CONFERENCE_MODE' | translate }}</label>
+            }
             @if (group.label === 'ECHOLINK_RADIO') {
               <button type="button" (click)="useBrowserLocation()" [disabled]="busy()" [attr.aria-busy]="locating()">
                 {{ (locating() ? 'ECHOLINK_LOCATION_WAIT' : 'ECHOLINK_LOCATION_BUTTON') | translate }}
@@ -32,6 +35,9 @@
                 <label [class.message-field]="key === 'message'">{{ ('ECHOLINK_FIELD_' + key) | translate }} <small>{{ key }}</small>
                   @if (key === 'message') {
                     <textarea [name]="key" [(ngModel)]="values[key]" maxlength="2048"></textarea>
+                  } @else if (key === 'call') {
+                    <input #callInput [name]="key" [ngModel]="values[key]" (ngModelChange)="values[key] = $event.toUpperCase()"
+                      (input)="callInput.value = callInput.value.toUpperCase()" maxlength="2048" />
                   } @else {
                     <input [name]="key" [(ngModel)]="values[key]" maxlength="2048" />
                   }

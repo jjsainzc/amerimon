@@ -63,6 +63,18 @@ describe('FavoritosAdminComponent', () => {
     vi.useRealTimers();
   });
 
+  it('saves a selected EchoLink favorite with seven digits and preserves canonical numbers', () => {
+    const component = fixture.componentInstance;
+    for (const number of ['16813', '3016813']) {
+      component.abrirNuevo();
+      component.form.controls.busqueda.setValue('TEST-L');
+      component.elegirCoincidencia({ nodo: number, callsign: 'TEST-L', descripcion: 'EchoLink', ubicacion: 'Quito' });
+      expect(component.nodoSeleccionado()).toBe('3016813');
+      component.guardar();
+      expect(service.crear).toHaveBeenLastCalledWith({ numero: '3016813', descripcion: '' });
+    }
+  });
+
   it('compares saved favorite data, not search text, and recognizes reverted descriptions', async () => {
     const component = fixture.componentInstance;
     component.abrirEditar({ id: 1, numero: '700001', descripcion: 'Original' });

@@ -23,7 +23,7 @@ import (
 
 // echoLinkSectionPattern, echoLinkCallPattern, echoLinkContextPattern y echoLinkHostPattern son expresiones regulares utilizadas para validar secciones, llamadas, contextos y hosts de EchoLink respectivamente.
 var echoLinkSectionPattern = regexp.MustCompile(`^el[0-9]+$`)
-var echoLinkCallPattern = regexp.MustCompile(`^[A-Z0-9]+(?:-[LR])?$`)
+var echoLinkCallPattern = regexp.MustCompile(`^(?:[A-Z0-9]+(?:-[LR])?|\*[A-Z0-9_-]+\*)$`)
 var echoLinkContextPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,80}$`)
 var echoLinkHostPattern = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 var echoLinkKeys = []string{
@@ -195,6 +195,7 @@ func echoLinkSections(content string) ([]echoLinkSection, error) {
 		for _, key := range echoLinkKeys {
 			item.Values[key] = sipOption(section, key, "")
 		}
+		item.Values["confmode"] = sipOption(section, "confmode", "")
 		item.Values["astnode"] = sipOption(section, "astnode", "")
 		item.PasswordSet = sipOption(section, "pwd", "") != ""
 		result = append(result, item)
@@ -295,6 +296,7 @@ func validateEchoLinkValues(values map[string]string) error {
 	for _, key := range echoLinkKeys {
 		allowed[key] = true
 	}
+	allowed["confmode"] = true
 	for key, value := range values {
 		if !allowed[key] || len(value) > 2048 || !validSIPValues(value) {
 			return errors.New("invalid field")
@@ -303,6 +305,9 @@ func validateEchoLinkValues(values map[string]string) error {
 	if !echoLinkCallPattern.MatchString(values["call"]) || strings.TrimSpace(values["name"]) == "" ||
 		!echoLinkContextPattern.MatchString(values["context"]) {
 		return errors.New("invalid identity or context")
+	}
+	if mode, ok := values["confmode"]; ok && mode != "yes" && mode != "no" {
+		return errors.New("invalid conference mode")
 	}
 	if value := values["email"]; value != "" && (!strings.Contains(value, "@") || strings.ContainsAny(value, " \t")) {
 		return errors.New("invalid email")
@@ -348,6 +353,9 @@ func (p echoLinkConfigControl) save(c echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echoLinkAPIError(c, 400, "ECHOLINK_VALIDATION_ERROR", err)
 	}
+	if req.Values != nil {
+		req.Values["call"] = strings.ToUpper(req.Values["call"])
+	}
 	if err := validateEchoLinkValues(req.Values); err != nil ||
 		!validSIPValues(req.Password) || len(req.Password) > 128 {
 		return echoLinkAPIError(c, 400, "ECHOLINK_VALIDATION_ERROR", errors.New("invalid request"))
@@ -388,6 +396,9 @@ func (p echoLinkConfigControl) save(c echo.Context) error {
 	options := []sipUserOption{{key: "astnode", values: []string{node}}}
 	for _, key := range echoLinkKeys {
 		options = append(options, sipUserOption{key: key, values: []string{req.Values[key]}})
+	}
+	if mode, ok := req.Values["confmode"]; ok {
+		options = append(options, sipUserOption{key: "confmode", values: []string{mode}})
 	}
 	if req.Password != "" {
 		options = append(options, sipUserOption{key: "pwd", values: []string{req.Password}})

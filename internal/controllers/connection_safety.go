@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -124,6 +126,9 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 	if selected.Node == remote {
 		return http.StatusConflict, fmt.Errorf("Conexión rechazada: un nodo no puede enlazarse consigo mismo")
 	}
+	if status, err := validateEchoLinkSelfConnection(selected, remote); err != nil {
+		return status, err
+	}
 	instances, configured, err := loadAllmonInstances()
 	if err == nil && !configured {
 		instances, err = reconcileLocalAllmonInstances(nil)
@@ -223,6 +228,58 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 	}
 	if path := graph.path(selected.Node, remote); len(path) > 0 {
 		return http.StatusConflict, fmt.Errorf("Conexión rechazada para evitar un bucle: ya existe una ruta visible o pendiente entre los nodos (%s)", strings.Join(path, " -> "))
+	}
+	return 0, nil
+}
+
+// Solo se consulta la configuración local cuando el destino es EchoLink y la AMI es la principal.
+func validateEchoLinkSelfConnection(selected allmonInstance, remote string) (int, error) {
+	if len(remote) != 7 || remote[0] != '3' || !isNumericNode(remote) {
+		return 0, nil
+	}
+	ami := config.CurrentAMI()
+	normalizeHost := func(host string) string {
+		host = strings.ToLower(strings.TrimSpace(host))
+		if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+			return "loopback"
+		}
+		return host
+	}
+	if normalizeHost(selected.Host) != normalizeHost(ami.Host) || selected.Port != ami.Port {
+		return 0, nil
+	}
+	control := newEchoLinkConfigControl()
+	control.primary.ami = func(command string) (string, error) {
+		return config.ExecuteAMICommand(selected.Host, selected.Port, selected.User, selected.Secret, command, 5*time.Second)
+	}
+	loaded, err := control.loaded()
+	if err != nil {
+		return http.StatusBadGateway, fmt.Errorf("No se pudo comprobar si EchoLink está activo: %w", err)
+	}
+	if !loaded {
+		return 0, nil
+	}
+	content, err := os.ReadFile(control.path)
+	if err != nil {
+		log.Printf("asterisk: no se pudo leer EchoLink para validar una conexión: %v", err)
+		return http.StatusServiceUnavailable, fmt.Errorf("No se pudo leer la configuración EchoLink para descartar una autoconexión")
+	}
+	sections, err := control.sections(string(content))
+	if err != nil {
+		log.Printf("asterisk: no se pudo interpretar EchoLink para validar una conexión: %v", err)
+		return http.StatusServiceUnavailable, fmt.Errorf("No se pudo verificar la configuración EchoLink para descartar una autoconexión")
+	}
+	for _, section := range sections {
+		if strings.TrimSpace(section.Values["astnode"]) != selected.Node {
+			continue
+		}
+		destination, err := echoLinkDestination(section.Values["node"])
+		if err != nil {
+			return http.StatusServiceUnavailable, fmt.Errorf("La configuración EchoLink contiene un número inválido")
+		}
+		if destination == remote {
+			return http.StatusConflict, fmt.Errorf("Conexión rechazada: el número EchoLink %s pertenece al propio nodo %s", section.Values["node"], selected.Node)
+		}
 	}
 	return 0, nil
 }

@@ -113,7 +113,10 @@ func (p primaryNodeControl) getPublicAccess(c echo.Context) error {
 
 // changePublicAccess maneja la solicitud para agregar, actualizar o eliminar una entrada de acceso público, según el parámetro remove.
 func (p primaryNodeControl) changePublicAccess(c echo.Context, remove bool) error {
-	var req publicCallsignEntry
+	var req struct {
+		publicCallsignEntry
+		Previous *publicCallsignEntry `json:"previous,omitempty"`
+	}
 	if err := c.Bind(&req); err != nil {
 		return apiError(http.StatusBadRequest, "Solicitud inválida")
 	}
@@ -123,8 +126,28 @@ func (p primaryNodeControl) changePublicAccess(c echo.Context, remove bool) erro
 		return apiError(http.StatusConflict, "Hay otra operación de configuración o mantenimiento en curso")
 	}
 	defer systemControlLock.Unlock()
-	if err := validatePublicCallsign(req); err != nil {
+	if err := validatePublicCallsign(req.publicCallsignEntry); err != nil {
 		return apiError(http.StatusBadRequest, err.Error())
+	}
+	if !remove && req.Previous != nil {
+		if err := validatePublicCallsign(*req.Previous); err != nil {
+			return apiError(http.StatusBadRequest, err.Error())
+		}
+		entries, err := p.publicAccess()
+		if err != nil {
+			return primaryNodeError("No se pudo verificar la entrada original", err)
+		}
+		found := false
+		for _, entry := range entries {
+			if entry.Type == req.Previous.Type && entry.Callsign == req.Previous.Callsign {
+				found = entry.Reason == req.Previous.Reason
+			} else if entry.Type == req.Type && entry.Callsign == req.Callsign {
+				return apiError(http.StatusConflict, "El indicativo ya existe en esta lista")
+			}
+		}
+		if !found {
+			return apiError(http.StatusConflict, "La entrada cambió. Recarga la lista")
+		}
 	}
 	command := ""
 	if remove {
@@ -139,6 +162,15 @@ func (p primaryNodeControl) changePublicAccess(c echo.Context, remove bool) erro
 	if (!remove && !strings.Contains(raw, "Updated database successfully")) ||
 		(remove && !strings.Contains(raw, "Database entry removed") && !strings.Contains(raw, "Database entry does not exist")) {
 		return primaryNodeError("AstDB no confirmó la actualización de la lista de indicativos", errors.New("respuesta AMI inesperada"))
+	}
+	if !remove && req.Previous != nil && (req.Previous.Type != req.Type || req.Previous.Callsign != req.Callsign) {
+		raw, err := p.ami("database del " + req.Previous.Type + " " + req.Previous.Callsign)
+		if err != nil || (!strings.Contains(raw, "Database entry removed") && !strings.Contains(raw, "Database entry does not exist")) {
+			if err == nil {
+				err = errors.New("AstDB no confirmó la eliminación anterior")
+			}
+			return primaryNodeError("Se guardó la entrada nueva pero no se pudo eliminar la anterior. Recarga la lista", err)
+		}
 	}
 	log.Printf("primary node: lista de indicativos actualizada lista=%s indicativo=%s eliminar=%t", req.Type, req.Callsign, remove)
 	return c.JSON(http.StatusOK, echo.Map{"status": "ok"})

@@ -91,13 +91,32 @@ func readEchoLinkFavoritos(command func(string) (string, error)) (map[string]Ast
 		if !isNumericNode(number) || callsign == "" || net.ParseIP(ip) == nil {
 			continue
 		}
-		node := "3" + number
+		node, err := echoLinkDestination(number)
+		if err != nil {
+			continue
+		}
 		entries[node] = AstDBEntry{Nodo: node, Callsign: callsign, Descripcion: "EchoLink", Ubicacion: ip}
 	}
 	if len(entries) == 0 && hasOutput {
 		return nil, fmt.Errorf("echolink dbdump no devolvió registros válidos")
 	}
 	return entries, nil
+}
+
+// echoLinkDestination convierte el número de EchoLink en el destino de siete dígitos de app_rpt.
+func echoLinkDestination(number string) (string, error) {
+	number = strings.TrimSpace(number)
+	if len(number) == 7 && number[0] == '3' && isNumericNode(number) && number != "3000000" {
+		return number, nil
+	}
+	if len(number) == 0 || len(number) > 6 || !isNumericNode(number) {
+		return "", fmt.Errorf("Introduce un número EchoLink de 1 a 6 dígitos")
+	}
+	n, err := strconv.Atoi(number)
+	if err != nil || n <= 0 {
+		return "", fmt.Errorf("El número EchoLink debe ser mayor que cero")
+	}
+	return fmt.Sprintf("3%06d", n), nil
 }
 
 func echoLinkFavoritos() map[string]AstDBEntry {
