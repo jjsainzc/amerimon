@@ -328,6 +328,80 @@ func TestPrimaryNodeReportsRejectedAppRptReload(t *testing.T) {
 	}
 }
 
+func TestPrimaryNodeTelemetryAndTimersPreserveTemplateAndOtherNodes(t *testing.T) {
+	p, _, files := primaryNodeFixture(t)
+	template := "[node-main](!)\nnounkeyct = 0\ntelemdefault = 2\nhangtime = 500\ntotime = 180000\ncustom = keep-template\n"
+	original := template + strings.Replace(files["rpt.conf"], "duplex = 1\n",
+		"duplex = 1\nhangtime = 1250 ; local tail\ncustom = keep-node\n", 1)
+	if err := os.WriteFile(p.rptPath, []byte(original), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	c, rec := nodeTestContext(http.MethodGet, nil)
+	if err := p.get(c); err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &response); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]float64{"nounkeyct": 0, "telemdefault": 2, "hangtime": 1250, "totime": 180000} {
+		if response[key] != want {
+			t.Fatalf("%s = %v; want %v", key, response[key], want)
+		}
+	}
+	c, _ = nodeTestContext(http.MethodPut, map[string]any{
+		"current_node": "616265", "node": "616265", "callsign": "OLD1",
+		"nounkeyct": 1, "telemdefault": 0, "hangtime": 0, "totime": 90125,
+	})
+	if err := p.save(c); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Replace(original, "[616265](node-main)\n",
+		"[616265](node-main)\nnounkeyct = 1\ntelemdefault = 0\ntotime = 90125\n", 1)
+	want = strings.Replace(want, "hangtime = 1250 ; local tail", "hangtime = 0 ; local tail", 1)
+	assertNodeFile(t, filepath.Dir(p.rptPath), "rpt.conf", want)
+	assertNodeFile(t, filepath.Dir(p.rptPath), "rpt.conf.amerimon.bak", original)
+	// Los clientes que omiten los parámetros nuevos no deben modificar valores personalizados.
+	unchanged, err := rewritePrimaryFile("rpt.conf", want, "616265",
+		primaryNodeRequest{Node: "616265", Callsign: "OLD1"})
+	if err != nil || unchanged != want {
+		t.Fatalf("omitted parameters changed configuration: %v\n%s", err, unchanged)
+	}
+}
+
+func TestPrimaryNodeTelemetryAndTimersRejectInvalidValues(t *testing.T) {
+	for _, tt := range []struct {
+		key   string
+		value any
+	}{
+		{"nounkeyct", 2}, {"telemdefault", 3}, {"hangtime", -1},
+		{"totime", int64(2147483648)}, {"totime", 1.5}, {"nounkeyct", "yes"},
+	} {
+		t.Run(fmt.Sprintf("%s=%v", tt.key, tt.value), func(t *testing.T) {
+			p, _, files := primaryNodeFixture(t)
+			p.ami = func(string) (string, error) {
+				t.Fatal("invalid values must not reach AMI")
+				return "", nil
+			}
+			body := map[string]any{"current_node": "616265", "node": "616265", "callsign": "OLD1", tt.key: tt.value}
+			c, _ := nodeTestContext(http.MethodPut, body)
+			if err := p.save(c); err == nil {
+				t.Fatal("invalid parameter accepted")
+			}
+			assertNodeFile(t, filepath.Dir(p.rptPath), "rpt.conf", files["rpt.conf"])
+		})
+	}
+	p, _, files := primaryNodeFixture(t)
+	if err := os.WriteFile(p.rptPath, []byte(strings.Replace(files["rpt.conf"],
+		"duplex = 1", "duplex = 1\nhangtime = invalid", 1)), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := nodeTestContext(http.MethodGet, nil)
+	if err := p.get(c); err == nil || !strings.Contains(err.Error(), "hangtime") {
+		t.Fatalf("invalid stored timer was not reported: %v", err)
+	}
+}
+
 func TestPrimaryNodeAccessReadWriteAndDelete(t *testing.T) {
 	p, db, _ := primaryNodeFixture(t)
 	c, rec := nodeTestContext(http.MethodGet, nil)

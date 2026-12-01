@@ -30,9 +30,39 @@
       @if (duplex === 0) {
         <small>{{ 'PRIMARY_NODE_DUPLEX_AUDIO_NOTICE' | translate }}</small>
       }
+      <fieldset>
+        <legend>{{ 'PRIMARY_NODE_TELEMETRY_TIMERS' | translate }}</legend>
+        <small>{{ 'PRIMARY_NODE_PARAMETERS_HELP' | translate }}</small>
+        <label>{{ 'PRIMARY_NODE_NOUNKEYCT' | translate }}
+          <select name="nounkeyct" [(ngModel)]="nounkeyct">
+            <option [ngValue]="null">{{ 'PRIMARY_NODE_PARAMETER_UNSET' | translate }}</option>
+            <option [ngValue]="1">{{ 'PRIMARY_NODE_NOUNKEYCT_ON' | translate }}</option>
+            <option [ngValue]="0">{{ 'PRIMARY_NODE_NOUNKEYCT_OFF' | translate }}</option>
+          </select>
+        </label>
+        <label>{{ 'PRIMARY_NODE_TELEMDEFAULT' | translate }}
+          <select name="telemdefault" [(ngModel)]="telemdefault">
+            <option [ngValue]="null">{{ 'PRIMARY_NODE_PARAMETER_UNSET' | translate }}</option>
+            <option [ngValue]="0">0</option>
+            <option [ngValue]="1">1</option>
+            <option [ngValue]="2">2</option>
+          </select>
+        </label>
+        <small>{{ 'PRIMARY_NODE_TELEMDEFAULT_HELP' | translate }}</small>
+        <label>{{ 'PRIMARY_NODE_HANGTIME' | translate }}
+          <input type="number" name="hangtimeSeconds" [(ngModel)]="hangtimeSeconds"
+            min="0" [max]="maxTimerSeconds" step="0.001" placeholder="0" />
+        </label>
+        <small>{{ 'PRIMARY_NODE_HANGTIME_HELP' | translate }}</small>
+        <label>{{ 'PRIMARY_NODE_TOTIME' | translate }}
+          <input type="number" name="timeoutSeconds" [(ngModel)]="timeoutSeconds"
+            min="0" [max]="maxTimerSeconds" step="0.001" placeholder="180" />
+        </label>
+        <small>{{ 'PRIMARY_NODE_TOTIME_HELP' | translate }}</small>
+      </fieldset>
       <div class="acciones">
         <button type="button" (click)="cargar()" [disabled]="guardando()">{{ 'RECARGAR_CONFIGURACION' | translate }}</button>
-        <button type="submit" [disabled]="configForm.invalid || guardando() || guardandoAcceso() || !cambios.changed(datosFormulario())">{{ 'GUARDAR_CONFIGURACION' | translate }}</button>
+        <button type="submit" [disabled]="configForm.invalid || !parametrosValidos() || guardando() || guardandoAcceso() || !cambios.changed(datosFormulario())">{{ 'GUARDAR_CONFIGURACION' | translate }}</button>
       </div>
     </fieldset>
   </form>
@@ -40,7 +70,7 @@
     <section class="confirmacion" role="group" [attr.aria-label]="'CONFIRMAR_CONFIGURACION' | translate">
       <p>{{ 'NODO_CONFIRMAR_GUARDADO' | translate: { actual: actual(), nuevo: numero, duplex: duplex } }}</p>
       <app-notice-preference [checked]="noMostrarGuardado()" (checkedChange)="noMostrarGuardado.set($event)" />
-      <button type="button" (click)="guardar()" [disabled]="configForm.invalid || guardando() || guardandoAcceso() || !cambios.changed(datosFormulario())">{{ 'CONFIRMAR_GUARDADO' | translate }}</button>
+      <button type="button" (click)="guardar()" [disabled]="configForm.invalid || !parametrosValidos() || guardando() || guardandoAcceso() || !cambios.changed(datosFormulario())">{{ 'CONFIRMAR_GUARDADO' | translate }}</button>
       <button type="button" (click)="confirmando.set(false)">{{ 'CANCELAR' | translate }}</button>
     </section>
   }

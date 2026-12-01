@@ -12,7 +12,10 @@ import en from '../../../../../public/assets/i18n/en.json';
 
 const url = `${environment.apiUrl}/primary-node`;
 const translations: Record<string, Record<string, string>> = { es, en };
-const config = { node: '616265', callsign: 'TEST1', password_set: true, password: 'test_password', duplex: 1, path: '/test/rpt.conf' };
+const config = {
+  node: '616265', callsign: 'TEST1', password_set: true, password: 'test_password', duplex: 1, path: '/test/rpt.conf',
+  nounkeyct: null, telemdefault: null, hangtime: null, totime: null
+};
 
 describe('Primary node administration', () => {
   beforeEach(() => {
@@ -26,13 +29,13 @@ describe('Primary node administration', () => {
 
   async function crear(amiResponse: object = {
     user: 'amerimon', secret: 'ami_secret', secret_set: true, bind_address: '127.0.0.1', permit: [], deny: []
-  }) {
+  }, primaryResponse: object = config) {
     const fixture = TestBed.createComponent(PrimaryNodeComponent);
     fixture.detectChanges();
     const http = TestBed.inject(HttpTestingController);
     const languageLoaded = TestBed.inject(TranslationService).loadLanguage('es');
     http.expectOne('./assets/i18n/es.json').flush(translations['es']);
-    http.expectOne(url).flush(config);
+    http.expectOne(url).flush(primaryResponse);
     http.expectOne(`${url}/access`).flush({ node: config.node, entries: [] });
     http.expectOne(`${url}/public-access`).flush({ entries: [] });
     http.expectOne(`${url}/ami`).flush(amiResponse);
@@ -42,6 +45,66 @@ describe('Primary node administration', () => {
     fixture.detectChanges();
     return { fixture, http, component: fixture.componentInstance, element: fixture.nativeElement as HTMLElement };
   }
+
+  it('edits telemetry and timers, converts seconds to milliseconds and reloads the saved values', async () => {
+    const initial = { ...config, nounkeyct: 0, telemdefault: 2, hangtime: 1250, totime: 180000 };
+    const { fixture, http, component, element } = await crear(undefined, initial);
+    const tail = element.querySelector<HTMLInputElement>('input[name="hangtimeSeconds"]')!;
+    const transmit = element.querySelector<HTMLInputElement>('input[name="timeoutSeconds"]')!;
+    const save = element.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(tail.value).toBe('1.25');
+    expect(transmit.value).toBe('180');
+    expect(save.disabled).toBe(true);
+    transmit.value = '90.125';
+    transmit.dispatchEvent(new Event('input'));
+    tail.value = '0';
+    tail.dispatchEvent(new Event('input'));
+    const suppress = element.querySelector<HTMLSelectElement>('select[name="nounkeyct"]')!;
+    suppress.selectedIndex = 1;
+    suppress.dispatchEvent(new Event('change'));
+    const telemetry = element.querySelector<HTMLSelectElement>('select[name="telemdefault"]')!;
+    telemetry.selectedIndex = 1;
+    telemetry.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+    expect(save.disabled).toBe(false);
+    save.click();
+    fixture.detectChanges();
+    expect(component.confirmando()).toBe(true);
+    component.guardar();
+    const request = http.expectOne(url);
+    expect(request.request.body).toEqual({
+      current_node: config.node, node: config.node, callsign: config.callsign, password: '', duplex: 1,
+      nounkeyct: 1, telemdefault: 0, hangtime: 0, totime: 90125
+    });
+    request.flush({});
+    http.expectOne(url).flush({ ...initial, nounkeyct: 1, telemdefault: 0, hangtime: 0, totime: 90125 });
+    http.expectOne(`${url}/access`).flush({ node: config.node, entries: [] });
+    expect(component.timeoutSeconds).toBe(90.125);
+    expect(component.hangtimeSeconds).toBe(0);
+    expect(component.cambios.changed(component.datosFormulario())).toBe(false);
+    http.verify();
+  });
+
+  it('tracks reverted timers and blocks invalid values before saving', async () => {
+    const { fixture, http, component, element } = await crear(undefined, { ...config, hangtime: 1001, totime: 180000 });
+    component.timeoutSeconds = 90;
+    expect(component.cambios.changed(component.datosFormulario())).toBe(true);
+    component.timeoutSeconds = 180;
+    expect(component.cambios.changed(component.datosFormulario())).toBe(false);
+    expect(component.parametrosValidos()).toBe(true);
+    for (const invalid of [-1, 0.0001, 2147483.648, NaN, Infinity]) {
+      component.timeoutSeconds = invalid;
+      fixture.detectChanges();
+      expect(element.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(true);
+      component.guardar();
+      expect(component.error()).toContain('tiempos');
+      http.expectNone(url);
+    }
+    component.timeoutSeconds = 2147483.647;
+    expect(component.parametrosValidos()).toBe(true);
+    http.verify();
+  });
 
   it('loads either access entry into its editor, then saves changes against the original key', async () => {
     const { fixture, http, component, element } = await crear();

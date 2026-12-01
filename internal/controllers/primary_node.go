@@ -31,11 +31,23 @@ var (
 
 // primaryNodeRequest estructura la solicitud HTTP para cambiar la configuración del nodo principal.
 type primaryNodeRequest struct {
-	CurrentNode string `json:"current_node"`
-	Node        string `json:"node"`
-	Callsign    string `json:"callsign"`
-	Password    string `json:"password"`
-	Duplex      *int   `json:"duplex"`
+	CurrentNode  string `json:"current_node"`
+	Node         string `json:"node"`
+	Callsign     string `json:"callsign"`
+	Password     string `json:"password"`
+	Duplex       *int   `json:"duplex"`
+	NoUnkeyCT    *int   `json:"nounkeyct"`
+	TelemDefault *int   `json:"telemdefault"`
+	Hangtime     *int   `json:"hangtime"`
+	Totime       *int   `json:"totime"`
+}
+
+var primaryRPTParameters = []struct {
+	key string
+	max int
+}{
+	{"nounkeyct", 1}, {"telemdefault", 2},
+	{"hangtime", 2147483647}, {"totime", 2147483647},
 }
 
 // nodeAccessEntry representa una entrada individual en las listas de acceso del nodo principal.
@@ -178,6 +190,21 @@ func (p primaryNodeControl) get(c echo.Context) error {
 			return primaryNodeError("El valor duplex del nodo principal debe estar entre 0 y 4", errors.New("valor duplex inválido"))
 		}
 	}
+	parameters := make(map[string]*int)
+	for _, parameter := range primaryRPTParameters {
+		value, found, err := readRPTSectionSetting(p.rptPath, node, parameter.key)
+		if err != nil {
+			return primaryNodeError("No se pudo leer "+parameter.key+" del nodo principal", err)
+		}
+		if !found {
+			continue
+		}
+		number, err := strconv.Atoi(value)
+		if err != nil || number < 0 || number > parameter.max {
+			return primaryNodeError("El valor "+parameter.key+" del nodo principal no es válido", errors.New("parámetro RPT inválido"))
+		}
+		parameters[parameter.key] = &number
+	}
 	section := ""
 	callsign := ""
 	for _, line := range strings.Split(string(data), "\n") {
@@ -213,6 +240,8 @@ func (p primaryNodeControl) get(c echo.Context) error {
 	return c.JSON(http.StatusOK, echo.Map{
 		"node": node, "callsign": callsign, "password_set": password != "", "password": password,
 		"duplex": duplex, "path": p.rptPath,
+		"nounkeyct": parameters["nounkeyct"], "telemdefault": parameters["telemdefault"],
+		"hangtime": parameters["hangtime"], "totime": parameters["totime"],
 	})
 }
 
@@ -244,7 +273,21 @@ func validatePrimaryNodeRequest(req primaryNodeRequest) error {
 	if req.Duplex != nil && (*req.Duplex < 0 || *req.Duplex > 4) {
 		return errors.New("duplex debe ser un valor entre 0 y 4")
 	}
+	options := req.rptOptions()
+	for _, parameter := range primaryRPTParameters {
+		if value := options[parameter.key]; value != nil && (*value < 0 || *value > parameter.max) {
+			return fmt.Errorf("%s debe ser un entero entre 0 y %d", parameter.key, parameter.max)
+		}
+	}
 	return nil
+}
+
+// rptOptions agrupa únicamente los parámetros que el cliente solicita sobrescribir.
+func (req primaryNodeRequest) rptOptions() map[string]*int {
+	return map[string]*int{
+		"duplex": req.Duplex, "nounkeyct": req.NoUnkeyCT, "telemdefault": req.TelemDefault,
+		"hangtime": req.Hangtime, "totime": req.Totime,
+	}
 }
 
 // save maneja la lógica interna para guardar la configuración del nodo principal, devolviendo un error si ocurre algún problema.
@@ -420,7 +463,9 @@ func rewritePrimaryFile(name, content, old string, req primaryNodeRequest) (stri
 		eol = "\r\n"
 	}
 	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
-	section, foundNode, foundRegistration, foundID, foundDuplex := "", false, false, false, false
+	section, foundNode, foundRegistration, foundID := "", false, false, false
+	options := req.rptOptions()
+	foundOptions := make(map[string]bool)
 	for i, line := range lines {
 		if h := reAllmonHeader.FindStringSubmatch(line); h != nil {
 			section = strings.TrimSpace(h[1])
@@ -458,9 +503,10 @@ func rewritePrimaryFile(name, content, old string, req primaryNodeRequest) (stri
 		case name == "rpt.conf" && section == old && key == "idrecording":
 			lines[i] = m[1] + m[2] + m[3] + "|i" + req.Callsign + m[5]
 			foundID = true
-		case name == "rpt.conf" && section == old && key == "duplex" && req.Duplex != nil:
-			lines[i] = m[1] + m[2] + m[3] + strconv.Itoa(*req.Duplex) + m[5]
-			foundDuplex = true
+		case name == "rpt.conf" && section == old && options[key] != nil:
+			spacing := m[4][len(strings.TrimRight(m[4], " \t")):]
+			lines[i] = m[1] + m[2] + m[3] + strconv.Itoa(*options[key]) + spacing + m[5]
+			foundOptions[key] = true
 		case name == "rpt.conf" && section == "nodes" && m[2] == old:
 			value = regexp.MustCompile(`/`+regexp.QuoteMeta(old)+`([,/\s]|$)`).ReplaceAllString(value, "/"+req.Node+"$1")
 			lines[i] = m[1] + req.Node + m[3] + value + m[5]
@@ -478,12 +524,14 @@ func rewritePrimaryFile(name, content, old string, req primaryNodeRequest) (stri
 		if !foundNode {
 			return "", errors.New("la sección principal debe estar definida directamente en rpt.conf")
 		}
-		if req.Duplex != nil && !foundDuplex {
-			for i, line := range lines {
-				if header := reAllmonHeader.FindStringSubmatch(line); header != nil && strings.TrimSpace(header[1]) == req.Node {
-					lines[i] += "\nduplex = " + strconv.Itoa(*req.Duplex)
-					break
+		for i, line := range lines {
+			if header := reAllmonHeader.FindStringSubmatch(line); header != nil && strings.TrimSpace(header[1]) == req.Node {
+				for _, key := range []string{"duplex", "nounkeyct", "telemdefault", "hangtime", "totime"} {
+					if options[key] != nil && !foundOptions[key] {
+						lines[i] += eol + key + " = " + strconv.Itoa(*options[key])
+					}
 				}
+				break
 			}
 		}
 		if !foundID {

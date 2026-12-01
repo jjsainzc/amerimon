@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { CopyValueDirective } from '../../../shared/copy-value/copy-value.directive';
 import { timeout } from 'rxjs';
-import { NodeAccessDocument, NodeAccessEntry, PrimaryAMIConfig, PrimaryNodeService, PublicCallsignEntry, isNodeAccessDocument } from '../../../core/services/primary-node.service';
+import { NodeAccessDocument, NodeAccessEntry, PrimaryAMIConfig, PrimaryNodeParameters, PrimaryNodeService, PublicCallsignEntry, isNodeAccessDocument } from '../../../core/services/primary-node.service';
 import { AdminVolverComponent } from '../../../shared/admin-volver/admin-volver.component';
 import { PasswordFieldComponent } from '../../../shared/password-field/password-field.component';
 import { NetCalculatorPopupComponent } from '../../../shared/net-calculator-popup/net-calculator-popup.component';
@@ -101,13 +101,27 @@ export class PrimaryNodeComponent implements OnInit {
   numero = '';
   indicativo = '';
   duplex = 0;
+  nounkeyct: number | null = null;
+  telemdefault: number | null = null;
+  hangtimeSeconds: number | null = null;
+  timeoutSeconds: number | null = null;
+  readonly maxTimerSeconds = 2147483.647;
   password = '';
   private passwordOriginal = '';
   readonly cambios = new FormChanges();
   readonly cambiosAMI = new FormChanges();
 
   datosFormulario(): string[] {
-    return [this.numero, this.indicativo, this.password, String(this.duplex)];
+    return [this.numero, this.indicativo, this.password, String(this.duplex),
+      String(this.nounkeyct), String(this.telemdefault), String(this.hangtimeSeconds), String(this.timeoutSeconds)];
+  }
+
+  parametrosValidos(): boolean {
+    return (this.nounkeyct === null || [0, 1].includes(this.nounkeyct)) &&
+      (this.telemdefault === null || [0, 1, 2].includes(this.telemdefault)) &&
+      [this.hangtimeSeconds, this.timeoutSeconds].every(value => value === null ||
+        (Number.isFinite(value) && value >= 0 && value <= this.maxTimerSeconds &&
+          Math.abs(value * 1000 - Math.round(value * 1000)) < 0.000001));
   }
 
   duplexDescriptionKey(): string {
@@ -261,6 +275,10 @@ export class PrimaryNodeComponent implements OnInit {
         this.numero = config.node;
         this.indicativo = config.callsign;
         this.duplex = config.duplex;
+        this.nounkeyct = config.nounkeyct;
+        this.telemdefault = config.telemdefault;
+        this.hangtimeSeconds = config.hangtime === null ? null : config.hangtime / 1000;
+        this.timeoutSeconds = config.totime === null ? null : config.totime / 1000;
         this.password = config.password;
         this.passwordOriginal = config.password;
         this.cambios.reset(this.datosFormulario());
@@ -275,6 +293,10 @@ export class PrimaryNodeComponent implements OnInit {
 
   solicitarGuardado(): void {
     if (!this.cambios.changed(this.datosFormulario())) { return; }
+    if (!this.parametrosValidos()) {
+      this.error.set(this.translation.translate('PRIMARY_NODE_PARAMETERS_INVALID'));
+      return;
+    }
     this.noMostrarGuardado.set(false);
     if (this.noticePreferences.isHidden('confirm.primary.save')) {
       this.guardar();
@@ -285,6 +307,10 @@ export class PrimaryNodeComponent implements OnInit {
 
   guardar(): void {
     if (this.guardando() || this.guardandoAcceso() || !this.actual() || !this.cambios.changed(this.datosFormulario())) { return; }
+    if (!this.parametrosValidos()) {
+      this.error.set(this.translation.translate('PRIMARY_NODE_PARAMETERS_INVALID'));
+      return;
+    }
     if (this.noMostrarGuardado()) { this.noticePreferences.hide('confirm.primary.save'); }
     this.guardando.set(true);
     this.confirmando.set(false);
@@ -292,7 +318,12 @@ export class PrimaryNodeComponent implements OnInit {
     this.aviso.set('');
     // No cancelar un guardado por timeout: podría completarse en el servidor.
     const password = this.password === this.passwordOriginal ? '' : this.password;
-    this.service.guardar(this.actual(), this.numero, this.indicativo, password, this.duplex).subscribe({
+    const parameters: Partial<PrimaryNodeParameters> = {};
+    if (this.nounkeyct !== null) { parameters.nounkeyct = this.nounkeyct; }
+    if (this.telemdefault !== null) { parameters.telemdefault = this.telemdefault; }
+    if (this.hangtimeSeconds !== null) { parameters.hangtime = Math.round(this.hangtimeSeconds * 1000); }
+    if (this.timeoutSeconds !== null) { parameters.totime = Math.round(this.timeoutSeconds * 1000); }
+    this.service.guardar(this.actual(), this.numero, this.indicativo, password, this.duplex, parameters).subscribe({
       next: () => {
         this.guardando.set(false);
         this.password = '';

@@ -2,7 +2,14 @@ import { HttpClient } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { environment } from '../environment';
 
-export interface PrimaryNodeConfig {
+export interface PrimaryNodeParameters {
+  nounkeyct: number | null;
+  telemdefault: number | null;
+  hangtime: number | null;
+  totime: number | null;
+}
+
+export interface PrimaryNodeConfig extends PrimaryNodeParameters {
   node: string;
   callsign: string;
   password_set: boolean;
@@ -68,9 +75,10 @@ export class PrimaryNodeService {
     return this.http.put<{ status: string; message: string }>(`${this.url}/ami`, config);
   }
 
-  guardar(current_node: string, node: string, callsign: string, password: string, duplex: number) {
+  guardar(current_node: string, node: string, callsign: string, password: string, duplex: number,
+    parameters: Partial<PrimaryNodeParameters> = {}) {
     return this.http.put<{ message: string; node: string; restart_required: boolean }>(
-      this.url, { current_node, node, callsign, password, duplex }
+      this.url, { current_node, node, callsign, password, duplex, ...parameters }
     );
   }
 
