@@ -179,7 +179,9 @@ func TestFavoritosEchoLinkSearchAndDescriptions(t *testing.T) {
 	for _, query := range []string{"w2lrc-r", "996546", "3996546", "EchoLink", "nothing"} {
 		rec := httptest.NewRecorder()
 		c := e.NewContext(httptest.NewRequest(http.MethodGet, "/?q="+query, nil), rec)
-		if err := BuscarAstdbFavorito(c); err != nil {
+		if err := buscarAstdbFavorito(c, func(context.Context, string) ([]AstDBEntry, error) {
+			return []AstDBEntry{}, nil
+		}); err != nil {
 			t.Fatal(err)
 		}
 		var entries []AstDBEntry

@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"amerimon/internal/config"
 
@@ -24,10 +25,11 @@ import (
 var reFavoritoNumero = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/-]{0,31}$`)
 
 type favorito struct {
-	ID            int64  `json:"id"`
-	Numero        string `json:"numero"`
-	Descripcion   string `json:"descripcion"`
-	DescripcionDB string `json:"descripcion_astdb,omitempty"`
+	ID               int64  `json:"id"`
+	Numero           string `json:"numero"`
+	Descripcion      string `json:"descripcion"`
+	DescripcionDB    string `json:"descripcion_astdb,omitempty"`
+	EchoLinkCallsign string `json:"echolink_callsign,omitempty"`
 }
 
 // astdbTexto arma "indicativo descripción ubicación", igual que la información del monitor.
@@ -214,6 +216,14 @@ func leerFavorito(c echo.Context) (favorito, error) {
 	if len(f.Descripcion) > 120 {
 		return f, apiError(http.StatusBadRequest, "La descripción admite hasta 120 caracteres")
 	}
+	f.EchoLinkCallsign = strings.TrimSpace(f.EchoLinkCallsign)
+	if f.EchoLinkCallsign != "" {
+		if _, ok := echoLinkDirectoryNumber(f.Numero); !ok || len(f.EchoLinkCallsign) > 64 ||
+			strings.IndexFunc(f.EchoLinkCallsign, unicode.IsControl) >= 0 {
+			return f, apiError(http.StatusBadRequest, "El indicativo EchoLink no es válido")
+		}
+		f.EchoLinkCallsign = strings.ToUpper(f.EchoLinkCallsign)
+	}
 	return f, nil
 }
 
@@ -269,6 +279,10 @@ func ListFavoritos(c echo.Context) error {
 
 // BuscarAstdbFavorito busca destinos en AstDB y en el directorio EchoLink del principal.
 func BuscarAstdbFavorito(c echo.Context) error {
+	return buscarAstdbFavorito(c, echoLinkLookup)
+}
+
+func buscarAstdbFavorito(c echo.Context, lookup func(context.Context, string) ([]AstDBEntry, error)) error {
 	query := strings.TrimSpace(c.QueryParam("q"))
 	if query == "" || len(query) > 120 || strings.ContainsAny(query, "\r\n\x00") {
 		return apiError(http.StatusBadRequest, "Introduce un texto válido para buscar")
@@ -286,7 +300,16 @@ func BuscarAstdbFavorito(c echo.Context) error {
 			entries[node] = entry
 		}
 	}
-	return c.JSON(http.StatusOK, coincidenciasFavorito(entries, query))
+	results := coincidenciasFavorito(entries, query)
+	if len(results) == 0 {
+		results, err = lookup(c.Request().Context(), query)
+		if err != nil {
+			log.Printf("favoritos: búsqueda pública EchoLink falló: %v", err)
+			return apiError(http.StatusBadGateway, "No se pudo consultar la búsqueda pública de EchoLink")
+		}
+		sort.Slice(results, func(i, j int) bool { return results[i].Nodo < results[j].Nodo })
+	}
+	return c.JSON(http.StatusOK, results)
 }
 
 func buscarCoincidenciasAstDB(path, query string) ([]AstDBEntry, error) {
@@ -331,8 +354,12 @@ func CreateFavorito(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	autoDescription := ""
+	if f.EchoLinkCallsign != "" {
+		autoDescription = f.EchoLinkCallsign + " EchoLink"
+	}
 	res, err := config.App.DB.ExecContext(c.Request().Context(),
-		`INSERT INTO favoritos (numero, descripcion) VALUES (?, ?)`, f.Numero, f.Descripcion)
+		`INSERT INTO favoritos (numero, descripcion, descripcion_echolink) VALUES (?, ?, ?)`, f.Numero, f.Descripcion, autoDescription)
 	if err != nil {
 		return errFavorito(err)
 	}
@@ -350,10 +377,15 @@ func UpdateFavorito(c echo.Context) error {
 	if err != nil {
 		return err
 	}
+	autoDescription := ""
+	if f.EchoLinkCallsign != "" {
+		autoDescription = f.EchoLinkCallsign + " EchoLink"
+	}
 	res, err := config.App.DB.ExecContext(c.Request().Context(),
 		`UPDATE favoritos SET numero = ?, descripcion = ?,
-		 descripcion_echolink = CASE WHEN numero = ? THEN descripcion_echolink ELSE '' END WHERE id = ?`,
-		f.Numero, f.Descripcion, f.Numero, id)
+		 descripcion_echolink = CASE WHEN numero = ? AND descripcion_echolink != '' THEN descripcion_echolink
+		   WHEN ? != '' THEN ? ELSE '' END WHERE id = ?`,
+		f.Numero, f.Descripcion, f.Numero, autoDescription, autoDescription, id)
 	if err != nil {
 		return errFavorito(err)
 	}

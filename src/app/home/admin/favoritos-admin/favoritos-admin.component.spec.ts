@@ -71,7 +71,7 @@ describe('FavoritosAdminComponent', () => {
       component.elegirCoincidencia({ nodo: number, callsign: 'TEST-L', descripcion: 'EchoLink', ubicacion: 'Quito' });
       expect(component.nodoSeleccionado()).toBe('3016813');
       component.guardar();
-      expect(service.crear).toHaveBeenLastCalledWith({ numero: '3016813', descripcion: '' });
+      expect(service.crear).toHaveBeenLastCalledWith({ numero: '3016813', descripcion: '', echolink_callsign: 'TEST-L' });
     }
   });
 
@@ -168,7 +168,18 @@ describe('FavoritosAdminComponent', () => {
     expect(component.sugerida()).toBe('W2LRC-R EchoLink 165.227.99.201');
     expect(fixture.nativeElement.textContent).toContain('3996546');
     component.guardar();
-    expect(service.crear).toHaveBeenCalledWith({ numero: '3996546', descripcion: '' });
+    expect(service.crear).toHaveBeenCalledWith({ numero: '3996546', descripcion: '', echolink_callsign: 'W2LRC-R' });
+  });
+
+  it('does not retain an EchoLink callsign after choosing a different node', () => {
+    const component = fixture.componentInstance;
+    component.abrirNuevo();
+    component.form.controls.busqueda.setValue('TEST');
+    component.elegirCoincidencia({ nodo: '3016813', callsign: 'TEST-L', descripcion: 'EchoLink', ubicacion: '' });
+    component.form.controls.busqueda.setValue('LOCAL');
+    component.elegirCoincidencia({ nodo: '700001', callsign: 'LOCAL', descripcion: 'AllStar', ubicacion: '' });
+    component.guardar();
+    expect(service.crear).toHaveBeenCalledWith({ numero: '700001', descripcion: '' });
   });
 
     it.each([50, 51, 5000])('renders at most 50 results and warns only above 50 (%i matches)', count => {

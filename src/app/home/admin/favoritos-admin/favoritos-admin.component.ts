@@ -27,6 +27,7 @@ export class FavoritosAdminComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly translation = inject(TranslationService);
   private readonly solicitudesBusqueda = new Subject<string | null>();
+  private selectedEchoLinkCallsign = '';
   readonly cambios = new FormChanges();
 
   datosFormulario(): { numero: string; descripcion: string } {
@@ -63,6 +64,7 @@ export class FavoritosAdminComponent implements OnInit {
     this.solicitudesBusqueda.pipe(
       switchMap(query => {
         this.nodoSeleccionado.set('');
+        this.selectedEchoLinkCallsign = '';
         this.sugerida.set('');
         this.coincidencias.set([]);
         this.errorBusqueda.set('');
@@ -170,7 +172,8 @@ export class FavoritosAdminComponent implements OnInit {
     const v = this.form.getRawValue();
     const datos: FavoritoEntrada = {
       numero: this.nodoSeleccionado(),
-      descripcion: v.descripcion.trim()
+      descripcion: v.descripcion.trim(),
+      ...(this.selectedEchoLinkCallsign ? { echolink_callsign: this.selectedEchoLinkCallsign } : {})
     };
     const id = this.editandoId();
     this.guardando.set(true);
@@ -226,6 +229,7 @@ export class FavoritosAdminComponent implements OnInit {
       return;
     }
     this.nodoSeleccionado.set(node);
+    this.selectedEchoLinkCallsign = coincidencia.descripcion === 'EchoLink' ? coincidencia.callsign : '';
     this.sugerida.set(this.textoCoincidencia(coincidencia));
     this.estadoBusqueda.set(this.translation.translate('NODO_SELECCIONADO', { nodo: node }));
     this.coincidencias.set([]);

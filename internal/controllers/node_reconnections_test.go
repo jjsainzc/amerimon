@@ -143,6 +143,9 @@ func TestNodeReconnectionUsesAllSixModesAndEchoLink(t *testing.T) {
 						return "Response: Success\r\nLinkedNodes: <NONE>\r\n\r\n"
 					}
 					commands = append(commands, fields["Command"])
+					if fields["Command"] == "module show like chan_echolink.so" {
+						return "Response: Follows\r\nOutput: 0 modules loaded\r\n--END COMMAND--\r\n\r\n"
+					}
 					return "Response: Follows\r\nOutput: Command sent\r\n--END COMMAND--\r\n\r\n"
 				})
 				body := fmt.Sprintf(`{"node":"3123456","enabled":true,"interval_seconds":60,"action":%q,"permanent":%t}`, action, permanent)
@@ -158,8 +161,8 @@ func TestNodeReconnectionUsesAllSixModesAndEchoLink(t *testing.T) {
 					code = codes[action][1]
 				}
 				want := fmt.Sprintf("rpt cmd 50001 ilink %d 3123456", code)
-				if len(commands) != 1 || commands[0] != want {
-					t.Fatalf("commands=%v want=%s", commands, want)
+				if len(commands) != 2 || commands[0] != "module show like chan_echolink.so" || commands[1] != want {
+					t.Fatalf("commands=%v want module check followed by %s", commands, want)
 				}
 				entries, err := loadNodeReconnections(context.Background())
 				if err != nil || entries[0].LastResult != "RECONNECT_REQUESTED" {
@@ -167,6 +170,35 @@ func TestNodeReconnectionUsesAllSixModesAndEchoLink(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestNodeReconnectionRejectsUnsafeEchoLink(t *testing.T) {
+	for _, tt := range []struct {
+		name, module, wantDetail string
+	}{
+		{"own node", "chan_echolink.so EchoLink Running", "pertenece al propio nodo"},
+		{"unknown module status", "unexpected output", "No se pudo comprobar"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var commands []string
+			setupReconnectionTest(t, func(fields map[string]string) string {
+				if fields["Action"] == "RptStatus" {
+					return "Response: Success\r\nLinkedNodes: <NONE>\r\n\r\n"
+				}
+				commands = append(commands, fields["Command"])
+				return "Response: Follows\r\nOutput: " + tt.module + "\r\n--END COMMAND--\r\n\r\n"
+			})
+			if err := os.WriteFile(filepath.Join(filepath.Dir(config.App.AMI.RPTConfigPath), "echolink.conf"),
+				[]byte("[el0]\nnode=16813\nastnode=50001\ncallsign=TEST-L\npassword=test\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			result, detail := checkNodeReconnection(context.Background(), nodeReconnection{Node: "3016813", Action: "connect"})
+			if result != "RECONNECT_REJECTED" || !strings.Contains(strings.ToLower(detail), strings.ToLower(tt.wantDetail)) ||
+				len(commands) != 1 || commands[0] != "module show like chan_echolink.so" {
+				t.Fatalf("result=%s detail=%q commands=%v", result, detail, commands)
+			}
+		})
 	}
 }
 
@@ -299,10 +331,15 @@ func TestNodeReconnectionRechecksEditedOrDeletedEntries(t *testing.T) {
 func TestNodeReconnectionSelectedSourcesAndCredentials(t *testing.T) {
 	var localCommands, remoteCommands []string
 	var remoteQueries []string
+	var moduleChecks int
 	var mu sync.Mutex
 	setupReconnectionTest(t, func(fields map[string]string) string {
 		mu.Lock()
 		defer mu.Unlock()
+		if fields["Command"] == "module show like chan_echolink.so" {
+			moduleChecks++
+			return "Response: Follows\r\nOutput: 0 modules loaded\r\n--END COMMAND--\r\n\r\n"
+		}
 		if fields["Action"] != "RptStatus" {
 			localCommands = append(localCommands, fields["Command"])
 		}
@@ -358,6 +395,9 @@ func TestNodeReconnectionSelectedSourcesAndCredentials(t *testing.T) {
 	for _, command := range localCommands {
 		if command != "rpt cmd 50001 ilink 3 3123456" {
 			t.Fatalf("wrong local source: %v", localCommands)
+		}
+		if moduleChecks != 1 {
+			t.Fatalf("local EchoLink module checks = %d, want 1", moduleChecks)
 		}
 	}
 	for _, node := range remoteQueries {

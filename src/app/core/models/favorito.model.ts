@@ -6,7 +6,7 @@ export interface Favorito {
   descripcion_astdb?: string;
 }
 
-export type FavoritoEntrada = Pick<Favorito, 'numero' | 'descripcion'>;
+export type FavoritoEntrada = Pick<Favorito, 'numero' | 'descripcion'> & { echolink_callsign?: string };
 
 export interface AstdbCoincidencia {
   nodo: string;
