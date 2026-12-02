@@ -332,7 +332,6 @@ password=old-secret
 [1001-aor]
 type=aor
 max_contacts=2
-remove_existing=yes
 `
 
 func TestSIPUsersPJSIPSeparateReferencesCRUD(t *testing.T) {
@@ -350,7 +349,7 @@ func TestSIPUsersPJSIPSeparateReferencesCRUD(t *testing.T) {
 		t.Fatalf("save: %s", rec.Body.String())
 	}
 	data, _ := os.ReadFile(p.pjsipPath)
-	for _, expected := range []string{"password=new-secret", "max_contacts=5", "transport=udp", "qualify_frequency=60", "username=custom-login", "remove_existing=yes", "auth=1001-auth", "aors=1001-aor"} {
+	for _, expected := range []string{"password=new-secret", "max_contacts=5", "transport=udp", "qualify_frequency=60", "qualify_frequency=30", "username=custom-login", "remove_existing=yes", "auth=1001-auth", "aors=1001-aor"} {
 		if !strings.Contains(string(data), expected) {
 			t.Fatalf("lost setting %s: %s", expected, data)
 		}
@@ -382,6 +381,15 @@ func TestSIPUsersPJSIPCreateRoundTrip(t *testing.T) {
 	}
 	if reloads != 1 {
 		t.Fatalf("expected one reload after creation, got %d", reloads)
+	}
+	data, err := os.ReadFile(p.pjsipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, expected := range []string{"[2001]", "type=aor", "max_contacts=4", "qualify_frequency=30", "remove_existing=yes"} {
+		if !strings.Contains(string(data), expected) {
+			t.Fatalf("missing AOR setting %s: %s", expected, data)
+		}
 	}
 	rec = sipTestRequest(t, p.getPJSIP, http.MethodGet, "", "")
 	var list []PJSIPExtension

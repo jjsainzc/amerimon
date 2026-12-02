@@ -234,7 +234,11 @@ func (p sipUsersControl) savePJSIP(c echo.Context) error {
 			{"media_encryption", []string{nz(ext.MediaEncryption, "no")}},
 		},
 		"auth": {{"password", []string{ext.Password}}},
-		"aor":  {{"max_contacts", []string{strconv.Itoa(contacts)}}},
+		"aor": {
+			{"max_contacts", []string{strconv.Itoa(contacts)}},
+			{"qualify_frequency", []string{"30"}},
+			{"remove_existing", []string{"yes"}},
+		},
 	}
 	output := string(data)
 	if len(found) > 0 {
