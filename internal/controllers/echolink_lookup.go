@@ -1,5 +1,7 @@
 package controllers
 
+// Paquete controllers maneja la búsqueda y validación de nodos EchoLink a través de la interfaz web de EchoLink.
+
 import (
 	"context"
 	"errors"
@@ -13,9 +15,11 @@ import (
 	"golang.org/x/net/html"
 )
 
+// Constantes y variables para la búsqueda de nodos EchoLink a través de la interfaz web.
 const echoLinkLookupURL = "https://www.echolink.org/validation/node_lookup.jsp"
 const echoLinkLookupMaxBytes = 1024 * 1024
 
+// Cliente HTTP utilizado para realizar las solicitudes a la interfaz web de EchoLink.
 var echoLinkLookupClient = &http.Client{
 	Timeout: 12 * time.Second,
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
@@ -26,10 +30,12 @@ var echoLinkLookupClient = &http.Client{
 	},
 }
 
+// echoLinkLookup realiza una búsqueda de nodos EchoLink utilizando la interfaz web y devuelve las entradas encontradas.
 func echoLinkLookup(ctx context.Context, query string) ([]AstDBEntry, error) {
 	return lookupEchoLink(ctx, echoLinkLookupClient, echoLinkLookupURL, query)
 }
 
+// lookupEchoLink realiza la búsqueda de nodos EchoLink en la URL proporcionada utilizando el cliente HTTP dado y devuelve las entradas encontradas.
 func lookupEchoLink(ctx context.Context, client *http.Client, address, query string) ([]AstDBEntry, error) {
 	getPage := func(method string, body io.Reader) (*html.Node, error) {
 		req, err := http.NewRequestWithContext(ctx, method, address, body)
@@ -137,6 +143,7 @@ func lookupEchoLink(ctx context.Context, client *http.Client, address, query str
 	return entries, nil
 }
 
+// walkHTML recorre el árbol HTML de manera recursiva, aplicando la función visit a cada nodo.
 func walkHTML(node *html.Node, visit func(*html.Node)) {
 	visit(node)
 	for child := node.FirstChild; child != nil; child = child.NextSibling {
@@ -144,6 +151,7 @@ func walkHTML(node *html.Node, visit func(*html.Node)) {
 	}
 }
 
+// htmlText extrae y devuelve todo el texto contenido dentro de un nodo HTML, concatenando los nodos de texto hijos.
 func htmlText(node *html.Node) string {
 	var text strings.Builder
 	walkHTML(node, func(child *html.Node) {

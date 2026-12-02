@@ -257,6 +257,7 @@ func (p echoLinkConfigControl) loaded() (bool, error) {
 	return running, err
 }
 
+// moduleState determina si el módulo chan_echolink.so está presente y en ejecución, devolviendo un error si no se puede determinar el estado.
 func (p echoLinkConfigControl) moduleState() (bool, bool, error) {
 	output, err := p.primary.ami("module show like chan_echolink.so")
 	if err != nil {
@@ -289,7 +290,8 @@ func (p echoLinkConfigControl) moduleState() (bool, bool, error) {
 	return true, false, errors.New("module running state unavailable")
 }
 
-// changeModule espera el estado real: el texto de confirmación del CLI no prueba que haya terminado.
+// changeModule cambia el estado del módulo chan_echolink.so y espera hasta que el estado real coincida con la solicitud.
+// El texto de confirmación del CLI no prueba que la operación   haya terminado.
 func (p echoLinkConfigControl) changeModule(ctx context.Context, enable bool) error {
 	command := "module unload -f chan_echolink.so"
 	if enable {

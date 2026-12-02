@@ -1,5 +1,7 @@
 package controllers
 
+// Paquete que maneja el directorio de nodos EchoLink, incluyendo la lectura, actualización y programación de descargas periódicas.
+
 import (
 	"context"
 	"encoding/json"
@@ -18,6 +20,7 @@ import (
 	"amerimon/internal/config"
 )
 
+// echoLinkDirectoryPath devuelve la ruta del archivo JSON que contiene el directorio de nodos EchoLink.
 func echoLinkDirectoryPath() string {
 	if config.App.DBPath != "" {
 		return filepath.Join(filepath.Dir(config.App.DBPath), "echolink_nodes.json")
@@ -25,6 +28,7 @@ func echoLinkDirectoryPath() string {
 	return "/var/lib/amerimon/echolink_nodes.json"
 }
 
+// readEchoLinkDirectory lee el archivo JSON del directorio EchoLink y devuelve un mapa de entradas válidas, validando su contenido.
 func readEchoLinkDirectory(path string) (map[string]AstDBEntry, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -99,6 +103,7 @@ func refreshEchoLinkDirectory(ctx context.Context, path, script string) error {
 	return nil
 }
 
+// echoLinkDirectoryScript devuelve la ruta del script que descarga los datos del directorio EchoLink, buscando en ubicaciones predeterminadas.
 func echoLinkDirectoryScript() (string, error) {
 	for _, path := range []string{"/usr/lib/amerimon/get_echolink_data.sh", "scripts/get_echolink_data.sh"} {
 		if _, err := os.Stat(path); err == nil {
@@ -110,6 +115,7 @@ func echoLinkDirectoryScript() (string, error) {
 	return "", errors.New("no se encontró get_echolink_data.sh")
 }
 
+// StartEchoLinkDirectoryScheduler inicia un programador que actualiza periódicamente el directorio de nodos EchoLink, manejando errores y reintentos.
 func StartEchoLinkDirectoryScheduler(ctx context.Context) <-chan struct{} {
 	return startEchoLinkDirectoryScheduler(ctx, 15*time.Minute, func(ctx context.Context) error {
 		path := echoLinkDirectoryPath()
@@ -130,6 +136,7 @@ func StartEchoLinkDirectoryScheduler(ctx context.Context) <-chan struct{} {
 	})
 }
 
+// startEchoLinkDirectoryScheduler inicia un programador interno que ejecuta la función de actualización proporcionada a intervalos regulares, manejando el contexto de cancelación y los errores.
 func startEchoLinkDirectoryScheduler(ctx context.Context, interval time.Duration, refresh func(context.Context) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
