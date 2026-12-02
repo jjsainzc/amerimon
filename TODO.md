@@ -192,7 +192,13 @@ La tarjeta representa **fuente ← destino** (el destino se conecta al fuente). 
 - [x] 28. Revisar activar/desactivar el echolink, no esta funcionando bien., tuve que reiniciar el asterisk para que funcionara, completar las busquedas del echolink, mediante el file /home/hc1lnm/Documents/AngularPro/amerimon/scripts/get_echolink_data.sh, que baja la base de datos y produce un json, si no existe la funcion echolink dbdump del asterisk, refrescar este file cada 15 min.
 - [x] 29. Estas variables deben ir en el formulario de la configuracion del nodo (etc/asterisk/rpt.conf) , nounkeyct = 1 y telemdefault = 0, la variable hamgtime = 0 o diferente de cero es para establecer o eliminar el tail squelsh, y el totime = 180000 es para establacer el timeout de conversacion, hacer la conversion para segundos y poner tambien configurable, se adicionan en la stanza `[<nodo>](node-main)`
 - [x] 30. Pantalla Nextion formulario de edicion, /home/hc1lnm/Documents/AngularPro/amerimon/src/app/home/admin/nextion/nextion.component.ts, debe tomar por defecto el primer puerto serie que encuentra y por defecto 9600.
-
+- [ ] 31. Caida del pjsip y el telefono no lo detecta, primera correccion en /etc/asterisk/pjsip.conf debe tener en el bloque `type=aor`
+```
+type=aor
+max_contacts=4
+qualify_frequency=30
+remove_existing=yes
+```
 
 
 > **NOTA:** Las actualizaciones no deben quitar las configuraciones personalizadas del cliente, si hay un cambio en las mismas, estas deben agregarse sin cambiar o borrar las existentes
