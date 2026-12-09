@@ -102,6 +102,9 @@ func addRPTVisibleLinks(graph rptLinkGraph, local, raw string) error {
 				if linked == "" {
 					continue
 				}
+				if len(linked) > 1 && strings.HasPrefix(linked[1:], "SIP/") {
+					continue
+				}
 				if len(linked) < 2 || !isValidRemoteNodeID(linked[1:]) {
 					return fmt.Errorf("XStat contiene una ruta inválida en %s", local)
 				}
@@ -142,6 +145,8 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 		byNode[instance.Node] = instance
 	}
 	graph := make(rptLinkGraph)
+	direct := make(rptLinkGraph)
+	isolated := make(map[string]bool)
 	type snapshot struct {
 		instance allmonInstance
 		raw      string
@@ -181,8 +186,14 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 				graph.add(local, linked)
 			}
 		}
+		for _, line := range config.ParseAMIOutputToLines(result.raw) {
+			if strings.HasPrefix(line, "LinkedNodes:") && len(links[result.instance.Node]) == 0 {
+				isolated[result.instance.Node] = true
+			}
+		}
 		for _, link := range parseRPTConnections(result.raw, "") {
 			if link.Link == "ESTABLISHED" || link.Link == "CONNECTING" {
+				direct.add(result.instance.Node, link.Node)
 				observed[pendingRPTLink{rptServerKey(result.instance), result.instance.Node, link.Node}] = true
 				if result.instance.Node == selected.Node && link.Node == remote {
 					copy := link
@@ -193,6 +204,17 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 	}
 	if err := ctx.Err(); err != nil {
 		return http.StatusServiceUnavailable, fmt.Errorf("No se pudo completar la validación de topología: %w", err)
+	}
+	// Una lista vacía del propio nodo contradice anuncios indirectos ajenos, no enlaces directos.
+	for node := range isolated {
+		for neighbor := range graph[node] {
+			if direct[node][neighbor] {
+				continue
+			}
+			log.Printf("asterisk: se omite ruta anunciada contradictoria %s <-> %s: %s informa que no tiene enlaces RPT", node, neighbor, node)
+			delete(graph[node], neighbor)
+			delete(graph[neighbor], node)
+		}
 	}
 	if existing != nil && len(desired) > 0 {
 		request := desired[0]
