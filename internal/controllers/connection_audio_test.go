@@ -18,7 +18,7 @@ import (
 )
 
 func TestConnectionAudioSafeTarget(t *testing.T) {
-	for _, scenario := range []string{"mute", "unmute", "unsupported", "ambiguous", "stale", "remote-server", "rejected", "disconnected", "wrong-local"} {
+	for _, scenario := range []string{"mute", "unmute", "missing-allmon", "unsupported", "ambiguous", "stale", "remote-server", "rejected", "disconnected", "wrong-local"} {
 		t.Run(scenario, func(t *testing.T) {
 			var mu sync.Mutex
 			var actions []map[string]string
@@ -74,8 +74,10 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 			if err := os.WriteFile(config.App.AMI.RPTConfigPath, []byte("[616262]\n[nodes]\n616262 = radio@127.0.0.1/616262,NONE\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(fmt.Sprintf("[616262]\nsystem=Nodes\nhost=%s\nport=%s\nuser=test\npasswd=test\n", host, port)), 0o600); err != nil {
-				t.Fatal(err)
+			if scenario != "missing-allmon" {
+				if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(fmt.Sprintf("[616262]\nsystem=Nodes\nhost=%s\nport=%s\nuser=test\npasswd=test\n", host, port)), 0o600); err != nil {
+					t.Fatal(err)
+				}
 			}
 			local, id := "616262", "connection-1"
 			if scenario == "remote-server" {
@@ -91,7 +93,7 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 			if err := SetConnectionAudio(echo.New().NewContext(request, recorder)); err != nil {
 				t.Fatal(err)
 			}
-			success := scenario == "mute" || scenario == "unmute"
+			success := scenario == "mute" || scenario == "unmute" || scenario == "missing-allmon"
 			if (recorder.Code == http.StatusOK) != success {
 				t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
 			}
@@ -99,7 +101,7 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 				nodes := []AllStarLinkNode{{NodoLocal: "616262", Nodo: "61630", Protocolo: "iax"}}
 				addConnectionAudioStates(nodes, allmonInstance{Node: "616262", Host: host, Port: port, User: "test", Secret: "test"})
 				if nodes[0].Audio == nil || nodes[0].Audio.Muted == nil ||
-					*nodes[0].Audio.Muted != (scenario == "mute") {
+					*nodes[0].Audio.Muted != (scenario == "mute" || scenario == "missing-allmon") {
 					t.Fatalf("refresh lost confirmed state: %+v", nodes[0].Audio)
 				}
 			}

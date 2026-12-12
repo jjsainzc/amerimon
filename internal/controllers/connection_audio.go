@@ -151,9 +151,10 @@ func SetConnectionAudio(c echo.Context) error {
 	if request.LocalNode != primary {
 		return c.JSON(http.StatusForbidden, echo.Map{"status": "error", "message": "El control de audio solo está habilitado en el servidor principal."})
 	}
-	instance, _, err := findAllmonInstance(primary)
-	if err != nil || instance.Node == "" {
-		return c.JSON(http.StatusServiceUnavailable, echo.Map{"status": "error", "message": "No se pudo resolver el servidor principal en Allmon."})
+	instance, err := resolveAudioPrimaryInstance(primary)
+	if err != nil {
+		log.Printf("audio: no se pudo resolver el servidor principal: %v", err)
+		return c.JSON(http.StatusServiceUnavailable, echo.Map{"status": "error", "message": "No se pudo resolver el servidor principal de audio."})
 	}
 	started := time.Now()
 	fail := func(err error) error {
