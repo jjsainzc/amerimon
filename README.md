@@ -96,7 +96,7 @@ Cuando vence una emisión por intervalo, se escucha la mezcla del nodo principal
 
 ### Silenciar estaciones del servidor principal
 
-El administrador dispone de una bocina junto al botón de desconexión de cada enlace RPT del nodo principal. Permite bloquear el audio que esa estación envía al servidor mediante AMI `MuteAudio`, `Direction: in`, manteniendo su conexión y su escucha. No libera necesariamente un PTT bloqueado ni controla las conexiones de la estación con otros servidores.
+El administrador dispone de una bocina junto al botón de desconexión de cada enlace RPT del nodo principal, incluidos los clientes IAXRpt. Permite bloquear el audio que esa estación envía al servidor mediante AMI `MuteAudio`, `Direction: in`, manteniendo su conexión y su escucha. No se aplica a PJSIP. No libera necesariamente un PTT bloqueado ni controla las conexiones de la estación con otros servidores.
 
 El postinstall incorpora `res_mutestream.so` a `/etc/asterisk/modules.conf` si está instalado, conservando una copia de seguridad y eliminando directivas `noload` contradictorias. No reinicia Asterisk. El usuario AMI necesita permiso para `MuteAudio` (clase `system`) y las consultas de canales. No se habilita el módulo en servidores remotos.
 
@@ -148,6 +148,8 @@ En **Conectar nodo remoto**, la casilla **Desconectar todos antes de conectar** 
 Cualquier visitante puede pulsar **Cambiar ubicación**, junto a la localidad consultada, para **Obtener mi ubicación**, volver a **Usar configuración** (solo si el administrador guardó una ubicación) o escribir una **Ubicación**. El clima se carga automáticamente al recibir los ajustes de cabecera, incluso sin ubicación configurada, y se actualiza al cambiar de idioma y cada cinco minutos; el botón de recarga junto al reporte permite actualizarlo manualmente. La selección solo afecta al clima de la página actual: no guarda ni modifica la configuración del administrador y se descarta al recargar. La geolocalización requiere HTTPS (o localhost) y autorización del navegador; si el permiso fue denegado previamente, hay que habilitarlo en los permisos del sitio.
 
 ### Tablas de conexiones AllStarLink
+
+Los enlaces RPT identificados como `SIP-...` por versiones antiguas de Asterisk se muestran con la etiqueta SIP, conservando su identificador y las acciones existentes.
 
 Al pulsar el número de servidor en la cabecera de una tabla se selecciona ese nodo en el formulario de conexión. Cada tabla permite contraer o desplegar su contenido sin ocultar la cabecera. El botón **Contraer todas las tablas / Desplegar todas las tablas** aplica la acción a todos los servidores, incluso si hay un filtro activo, conservando siempre sus cabeceras.
 

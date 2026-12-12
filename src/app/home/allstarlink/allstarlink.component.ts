@@ -945,6 +945,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
     const categoria = nodo.categoria?.trim().toLowerCase();
     const protocolo = nodo.protocolo?.trim().toLowerCase();
     const identificadorAlfanumerico = !!nodo.nodo && !/^\d+$/.test(nodo.nodo);
+    if (categoria === 'sip') { return 'sip'; }
     if (protocolo === 'iax' && identificadorAlfanumerico && /iaxrpt|web txcvr|phone portal/i.test(nodo.informacion ?? '')) {
       return 'iaxrpt';
     }

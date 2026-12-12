@@ -28,6 +28,26 @@ func TestSIPRXLinksAreNotIAXConnections(t *testing.T) {
 	}
 }
 
+func TestLegacySIPLinkPresentation(t *testing.T) {
+	connections := parseRPTConnections(
+		"Conn: SIP-2601 0 IN 00:00:52 ESTABLISHED\nConn: HC1LNM 192.0.2.1 0 IN 00:01:00 ESTABLISHED\n", "")
+	if len(connections) != 2 {
+		t.Fatalf("unexpected RPT connections: %+v", connections)
+	}
+	if category := allStarLinkNodeCategory(connections[0].Node); category != "sip" {
+		t.Fatalf("legacy SIP category = %q", category)
+	}
+	if info := allStarLinkNodeInformation(connections[0].Node, AstDBEntry{}); info != "SIP SIP-2601" {
+		t.Fatalf("legacy SIP information = %q", info)
+	}
+	if category := allStarLinkNodeCategory(connections[1].Node); category != "iax" {
+		t.Fatalf("IAXRpt category changed: %q", category)
+	}
+	if info := allStarLinkNodeInformation(connections[1].Node, AstDBEntry{}); info != "IAXRpt HC1LNM" {
+		t.Fatalf("IAXRpt information changed: %q", info)
+	}
+}
+
 func TestAllStarLinkDiscoveryDoesNotConnectToAMI(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

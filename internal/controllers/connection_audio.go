@@ -63,7 +63,9 @@ func findConnectionAudioChannel(instance allmonInstance, remote string, channels
 		if len(fields) < 8 || !safeAudioChannel.MatchString(fields[0]) || fields[5] != "Rpt" {
 			continue
 		}
-		if fields[2] != remote && !(fields[2] == instance.Node && fields[7] == remote) {
+		iaxrpt := strings.HasPrefix(fields[0], "IAX2/") && !isNumericNode(remote) &&
+			fields[6] == instance.Node+",X"
+		if !iaxrpt && fields[2] != remote && !(fields[2] == instance.Node && fields[7] == remote) {
 			continue
 		}
 		detail, err := audioCommand(instance, "core show channel "+fields[0])
@@ -85,7 +87,9 @@ func findConnectionAudioChannel(instance allmonInstance, remote string, channels
 		}
 		outgoing := values["Extension"] == remote && values["Connected Line ID"] == instance.Node
 		incoming := values["Extension"] == instance.Node && values["Caller ID"] == remote
-		if values["Name"] == fields[0] && values["UniqueID"] != "" && (outgoing || incoming) {
+		iaxrpt = iaxrpt && values["Application"] == "Rpt" &&
+			values["Data"] == fields[6] && values["Caller ID Name"] == remote
+		if values["Name"] == fields[0] && values["UniqueID"] != "" && (outgoing || incoming || iaxrpt) {
 			matches = append(matches, audioChannel{name: fields[0], id: values["UniqueID"]})
 		}
 	}

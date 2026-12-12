@@ -106,6 +106,27 @@ describe('Allstarlink connection target safety', () => {
     vi.restoreAllMocks();
   });
 
+  it('shows legacy RPT SIP links as SIP without changing IAXRpt classification', async () => {
+    const { fixture, component, http, element } = await crearMonitor();
+    try {
+      component.nodos.set([
+        { nodo_local: '56502', nodo: 'SIP-2601', protocolo: 'iax', categoria: 'sip', informacion: 'IAXRpt SIP-2601', enlace: 'ESTABLISHED' },
+        { nodo_local: '56502', nodo: 'HC1LNM', protocolo: 'iax', categoria: 'iax', informacion: 'IAXRpt HC1LNM', enlace: 'ESTABLISHED' }
+      ]);
+      fixture.detectChanges();
+      const rows = [...element.querySelectorAll<HTMLTableRowElement>('tr')]
+        .filter(row => row.textContent?.includes('SIP-2601') || row.textContent?.includes('HC1LNM'));
+      expect(rows).toHaveLength(2);
+      expect(rows[0].querySelector('.allstarlink-columna-protocolo')?.textContent).toContain('SIP');
+      expect(rows[0].querySelector('.allstarlink-columna-protocolo')?.textContent).not.toContain('IAXRPT');
+      expect(rows[1].querySelector('.allstarlink-columna-protocolo')?.textContent).toContain('IAXRPT');
+      expect(rows[0].querySelector('.allstarlink-desconectar')).not.toBeNull();
+      http.verify();
+    } finally {
+      fixture.destroy();
+    }
+  });
+
   it('uses the administrator initial refresh interval unless a user chooses another mode', async () => {
     const settings = TestBed.inject(SiteSettingsService);
     settings.settings.set({

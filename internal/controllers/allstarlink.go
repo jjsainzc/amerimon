@@ -368,6 +368,9 @@ func allStarLinkNodeInformation(node string, info AstDBEntry) string {
 		}
 		return information
 	}
+	if info.Callsign == "" && allStarLinkNodeCategory(node) == "sip" {
+		return "SIP " + node
+	}
 	if info.Callsign == "" && !isNumericNode(node) {
 		return "IAXRpt " + node
 	}
@@ -462,6 +465,9 @@ func echoLinkLookupNumber(node string) (string, bool) {
 
 // allStarLinkNodeCategory conserva las categorías del contrato del listado.
 func allStarLinkNodeCategory(node string) string {
+	if len(node) > len("SIP-") && strings.EqualFold(node[:len("SIP-")], "SIP-") {
+		return "sip"
+	}
 	if len(node) == 4 && isNumericNode(node) {
 		return "nodo_privado"
 	}
