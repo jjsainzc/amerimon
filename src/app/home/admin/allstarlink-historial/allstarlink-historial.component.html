@@ -49,13 +49,19 @@
 
   @if (!cargando() && consultado() && !error()) {
     <app-table-pagination placement="top" [showPageSize]="true" [showSearch]="true"
-      [pageSize]="itemsPorPagina()" [currentPage]="pagina()" [totalPages]="totalPaginas()"
+      [pageSize]="itemsPorPagina()"
       [searchText]="busqueda()" [searchLabel]="'BUSCAR_EN_TABLA' | translate"
       [searchPlaceholder]="'BUSCAR_NODO_IP_INDICATIVO_FECHA' | translate"
-      [summaryText]="'RESUMEN_CONEXIONES_PAGINADAS' | translate:{total: conexiones().length, desde: desdeRegistro(), hasta: hastaRegistro(), filtradas: conexionesFiltradas().length}"
+      [summaryText]="'HISTORIAL_CONEXIONES_FILTRADAS' | translate:{total: conexiones().length, filtradas: conexionesFiltradas().length}"
       (pageSizeChange)="cambiarItemsPorPagina($event)" (searchChange)="buscar($event)" />
 
-    @if (conexionesPaginadas().length > 0) {
+    @if (grupos().length > 0) {
+      <button type="button" class="historial-grupo-toggle historial-todos-toggle" data-print-hide
+        (click)="alternarTodosLosGrupos()"
+        [attr.aria-label]="(todosContraidos() ? 'ALLSTAR_EXPAND_ALL_TABLES' : 'ALLSTAR_COLLAPSE_ALL_TABLES') | translate"
+        [title]="(todosContraidos() ? 'ALLSTAR_EXPAND_ALL_TABLES' : 'ALLSTAR_COLLAPSE_ALL_TABLES') | translate">
+        <i [class]="todosContraidos() ? 'fa-solid fa-chevron-right' : 'fa-solid fa-chevron-down'" aria-hidden="true"></i>
+      </button>
       <div class="historial-tabla-wrap">
         <table class="allstarlink-tabla-base historial-tabla">
           <thead>
@@ -70,14 +76,21 @@
               <th [attr.aria-sort]="atributoOrden('duration')"><button type="button" class="historial-ordenar" (click)="ordenarPor('duration')">{{ 'DURACION_INDICADORORDEN_DURATION' | translate }}<span aria-hidden="true">{{ indicadorOrden('duration') }}</span></button></th>
             </tr>
           </thead>
-          <tbody>
-            @for (conexion of conexionesPaginadas(); track conexion.id; let indice = $index) {
-              @if (indice === 0 || conexion.local_node !== conexionesPaginadas()[indice - 1].local_node) {
+          @for (grupo of grupos(); track grupo.nodo) {
+            <tbody>
                 <tr class="historial-grupo"><th colspan="8">
+                  <button type="button" class="historial-grupo-toggle" data-print-hide
+                    (click)="alternarGrupo(grupo.nodo)"
+                    [attr.aria-expanded]="!gruposContraidos().has(grupo.nodo)"
+                    [attr.aria-label]="((gruposContraidos().has(grupo.nodo) ? 'ALLSTAR_EXPAND_TABLE' : 'ALLSTAR_COLLAPSE_TABLE') | translate) + ' ' + grupo.nodo"
+                    [title]="(gruposContraidos().has(grupo.nodo) ? 'ALLSTAR_EXPAND_TABLE' : 'ALLSTAR_COLLAPSE_TABLE') | translate">
+                    <i [class]="gruposContraidos().has(grupo.nodo) ? 'fa-solid fa-chevron-right' : 'fa-solid fa-chevron-down'" aria-hidden="true"></i>
+                  </button>
                   <span class="historial-grupo-etiqueta">{{ 'NODO_LOCAL' | translate }}</span>
-                  <span class="historial-nodo-local" [appCopy]="conexion.local_node">{{ conexion.local_node }}</span>
+                  <span class="historial-nodo-local" [appCopy]="grupo.nodo">{{ grupo.nodo }}</span>
                 </th></tr>
-              }
+              @if (imprimiendo() || !gruposContraidos().has(grupo.nodo)) {
+              @for (conexion of grupo.conexiones; track conexion.id) {
               <tr>
                 <td [attr.data-label]="'TIPO' | translate"><span [class]="'historial-tipo ' + claseTipoConexion(conexion.connection_type)">{{ etiquetaTipoConexion(conexion.connection_type) }}</span></td>
                 <td [attr.data-label]="'NODO_REMOTO' | translate" class="historial-nodo">
@@ -109,18 +122,34 @@
                 </td>
                 <td [attr.data-label]="'DURACION' | translate" class="historial-duracion">{{ duracionConexion(conexion) }}</td>
               </tr>
-            }
-          </tbody>
+              }
+              @if (!imprimiendo() && grupo.totalPaginas > 1) {
+                <tr class="historial-grupo-paginacion" data-print-hide><td colspan="8">
+                  <app-table-pagination placement="bottom" [currentPage]="grupo.pagina" [totalPages]="grupo.totalPaginas"
+                    (pageChange)="cambiarPagina(grupo.nodo, $event)" />
+                </td></tr>
+              }
+              }
+            </tbody>
+          }
         </table>
       </div>
       <div class="historial-cards">
-        @for (conexion of conexionesPaginadas(); track conexion.id; let indice = $index) {
-          @if (indice === 0 || conexion.local_node !== conexionesPaginadas()[indice - 1].local_node) {
+        @for (grupo of grupos(); track grupo.nodo) {
+          <section class="historial-grupo-cards">
             <h2 class="historial-grupo-movil">
+              <button type="button" class="historial-grupo-toggle" data-print-hide
+                (click)="alternarGrupo(grupo.nodo)"
+                [attr.aria-expanded]="!gruposContraidos().has(grupo.nodo)"
+                [attr.aria-label]="((gruposContraidos().has(grupo.nodo) ? 'ALLSTAR_EXPAND_TABLE' : 'ALLSTAR_COLLAPSE_TABLE') | translate) + ' ' + grupo.nodo"
+                [title]="(gruposContraidos().has(grupo.nodo) ? 'ALLSTAR_EXPAND_TABLE' : 'ALLSTAR_COLLAPSE_TABLE') | translate">
+                <i [class]="gruposContraidos().has(grupo.nodo) ? 'fa-solid fa-chevron-right' : 'fa-solid fa-chevron-down'" aria-hidden="true"></i>
+              </button>
               <span class="historial-grupo-etiqueta">{{ 'NODO_LOCAL' | translate }}</span>
-              <span class="historial-nodo-local" [appCopy]="conexion.local_node">{{ conexion.local_node }}</span>
+              <span class="historial-nodo-local" [appCopy]="grupo.nodo">{{ grupo.nodo }}</span>
             </h2>
-          }
+          @if (imprimiendo() || !gruposContraidos().has(grupo.nodo)) {
+          @for (conexion of grupo.conexiones; track conexion.id) {
           <article class="historial-card">
             <header>
               <span [class]="'historial-tipo ' + claseTipoConexion(conexion.connection_type)">{{ etiquetaTipoConexion(conexion.connection_type) }}</span>
@@ -159,10 +188,15 @@
               <dt>{{ 'DURACION' | translate }}</dt><dd>{{ duracionConexion(conexion) }}</dd>
             </dl>
           </article>
+          }
+          @if (!imprimiendo() && grupo.totalPaginas > 1) {
+            <app-table-pagination placement="bottom" [currentPage]="grupo.pagina" [totalPages]="grupo.totalPaginas"
+              (pageChange)="cambiarPagina(grupo.nodo, $event)" />
+          }
+          }
+          </section>
         }
       </div>
-      <app-table-pagination placement="bottom" [currentPage]="pagina()" [totalPages]="totalPaginas()"
-        (pageChange)="pagina.set($event)" />
     } @else {
       <p class="historial-vacio">{{ 'NO_SE_ENCONTRARON_CONEXIONES' | translate }}</p>
     }

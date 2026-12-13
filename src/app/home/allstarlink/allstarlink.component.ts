@@ -185,6 +185,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
         nodos: conexiones,
         conectados: conexiones.filter(nodo => nodo.enlace?.trim().toLowerCase() === 'established').length,
         servidorConectado: tabla?.servidor_conectado ?? conexiones.length > 0,
+        audioSupport: tabla?.servidor_conectado ? tabla.audio_support : undefined,
         audioActivo: this.intervaloMs() === -1 && (
           this.servidoresConCOSTiempoReal().includes(nodoLocal) ||
           conexiones.some(nodo => this.estaTransmitiendo(nodo))
@@ -708,7 +709,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
 
   alternarAudio(nodo: AllstarlinkNode): void {
     const audio = nodo.audio;
-    if (!this.esAdmin() || nodo.nodo_local !== this.nodoPrincipal() || !audio?.available ||
+    if (!this.esAdmin() || this.categoriaNodo(nodo) === 'sip' || !audio?.available ||
         !audio.connection_id || this.audioEnCurso() || nodo.pendiente || this.conectando() || this.desconexionEnCurso()) {
       return;
     }
@@ -718,8 +719,8 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
       muted ? 'confirm.asterisk.mute' : 'confirm.asterisk.unmute',
       muted ? this.translation.translate('SILENCIAR_AUDIO_DE_ESTACION') : this.translation.translate('HABILITAR_AUDIO_DE_ESTACION'),
       muted
-        ? this.translation.translate('IMPEDIR_QUE_EL_AUDIO_DEL_NODO_SE_RETRANSMITA')
-        : this.translation.translate('PERMITIR_QUE_EL_AUDIO_DEL_NODO_SE_RETRANSMITA'),
+        ? this.translation.translate('IMPEDIR_QUE_EL_AUDIO_DEL_NODO_SE_RETRANSMITA', { node: nodo.nodo, server: nodo.nodo_local })
+        : this.translation.translate('PERMITIR_QUE_EL_AUDIO_DEL_NODO_SE_RETRANSMITA', { node: nodo.nodo, server: nodo.nodo_local }),
       () => {
         if (!this.validarServidorOperacion(nodo.nodo_local) || this.audioEnCurso() || this.conectando() || this.desconexionEnCurso()) { return; }
         this.audioEnCurso.set(`${nodo.nodo_local}-${nodo.nodo}`);
@@ -1019,7 +1020,8 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
           this.tablasLocales.set(tablas.map(tabla => ({
             ...tabla,
             servidor_conectado: anteriores.get(tabla.nodo_local)?.servidor_conectado ?? tabla.servidor_conectado,
-            nodos_disponibles: anteriores.get(tabla.nodo_local)?.nodos_disponibles ?? tabla.nodos_disponibles
+            nodos_disponibles: anteriores.get(tabla.nodo_local)?.nodos_disponibles ?? tabla.nodos_disponibles,
+            audio_support: anteriores.get(tabla.nodo_local)?.audio_support
           })));
           this.nodos.update(nodos => nodos.filter(nodo => servidores.has(nodo.nodo_local)));
           if (this.servidorSeleccionado() !== 'todos' &&

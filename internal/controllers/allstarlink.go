@@ -66,6 +66,7 @@ type AllStarLinkLocalTable struct {
 	IP                string                  `json:"ip,omitempty"`
 	Hostname          string                  `json:"hostname,omitempty"`
 	ServidorConectado bool                    `json:"servidor_conectado"`
+	AudioSupport      string                  `json:"audio_support,omitempty"`
 	NodosDisponibles  []AllStarLinkNodeOption `json:"nodos_disponibles"`
 	Acciones          []AllStarLinkAction     `json:"acciones,omitempty"`
 }
@@ -319,10 +320,11 @@ func GetAllStarLinkNodes(c echo.Context) error {
 	for _, nodeNumber := range nodeOrder {
 		resultados = append(resultados, *nodesByNumber[nodeNumber])
 	}
+	audioSupport := make(map[string]string)
 	if claims, err := GetClaims(c); err == nil && claims.Role == "A" {
 		for _, instance := range amiInstances {
-			if instance.Node == primaryNode && serverReachable[primaryNode] {
-				addConnectionAudioStates(resultados, instance)
+			if serverReachable[instance.Node] {
+				audioSupport[instance.Node] = addConnectionAudioStates(resultados, instance)
 			}
 		}
 	}
@@ -335,6 +337,7 @@ func GetAllStarLinkNodes(c echo.Context) error {
 	tablas := buildAllStarLinkLocalTables(amiInstances, resultados, serverReachable)
 	for i := range tablas {
 		tablas[i].Descripcion = lookupNodeInfo(tablas[i].NodoLocal, astdbEntries, privateEntries).Descripcion
+		tablas[i].AudioSupport = audioSupport[tablas[i].NodoLocal]
 	}
 
 	return c.JSON(http.StatusOK, map[string]any{

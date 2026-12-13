@@ -262,6 +262,11 @@
           @if (grupo.nodoLocal === nodoPrincipal()) {
             <span class="allstarlink-modo modo-duplex">{{ 'NODO_PRINCIPAL' | translate }}</span>
           }
+          @if (esAdmin() && grupo.audioSupport === 'unavailable') {
+            <span class="allstarlink-audio-aviso">{{ 'ALLSTAR_MUTE_UNAVAILABLE' | translate }}</span>
+          } @else if (esAdmin() && grupo.audioSupport === 'unknown') {
+            <span class="allstarlink-audio-aviso">{{ 'ALLSTAR_MUTE_CHECK_FAILED' | translate }}</span>
+          }
         </h4>
         @if (!tablaContraida(grupo.nodoLocal)) {
         <div class="allstarlink-tabla-scroll" [id]="'allstarlink-tabla-' + grupo.nodoLocal">
@@ -333,7 +338,7 @@
                   @if (esAdmin() && nodo.protocolo?.trim().toLowerCase() !== 'sip') {
                     <td [attr.data-label]="'ACCION' | translate" class="allstarlink-accion-celda">
                       <span class="allstarlink-acciones-nodo">
-                      @if (grupo.nodoLocal === nodoPrincipal()) {
+                      @if (categoriaNodo(nodo) !== 'sip') {
                         <button type="button" class="allstarlink-desconectar allstarlink-audio"
                           [class.muteado]="nodo.audio?.muted === true"
                           [class.audio-desconocido]="nodo.audio?.muted == null"

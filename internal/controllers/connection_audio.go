@@ -4,6 +4,7 @@ package controllers
 
 import (
 	"amerimon/internal/config"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -35,6 +36,7 @@ var audioState = struct {
 }{confirmed: make(map[string]bool)}
 
 var safeAudioChannel = regexp.MustCompile(`^(IAX2|echolink|tlb)/[A-Za-z0-9_.:@/;-]+$`)
+var errAudioUnsupported = errors.New("MuteAudio no está disponible; habilita res_mutestream y los permisos AMI necesarios en Asterisk")
 
 // audioCommand ejecuta un comando AMI de audio en la instancia especificada y devuelve la respuesta o un error.
 func audioCommand(instance allmonInstance, command string) (string, error) {
@@ -52,7 +54,7 @@ func supportsConnectionAudio(instance allmonInstance) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("MuteAudio no está disponible; habilita res_mutestream y los permisos AMI necesarios en Asterisk")
+	return errAudioUnsupported
 }
 
 // findConnectionAudioChannel busca el canal de audio asociado a una conexión específica en la instancia y devuelve sus detalles si se encuentra un canal único y seguro.
@@ -100,15 +102,34 @@ func findConnectionAudioChannel(instance allmonInstance, remote string, channels
 }
 
 // addConnectionAudioStates agrega el estado de audio a cada nodo de la lista, verificando el soporte de audio y buscando los canales de audio asociados.
-func addConnectionAudioStates(nodes []AllStarLinkNode, instance allmonInstance) {
+func addConnectionAudioStates(nodes []AllStarLinkNode, instance allmonInstance) string {
 	err := supportsConnectionAudio(instance)
+	support := "available"
+	if errors.Is(err, errAudioUnsupported) {
+		support = "unavailable"
+	} else if err != nil {
+		support = "unknown"
+	}
+	eligible := false
+	for _, node := range nodes {
+		if node.NodoLocal == instance.Node && !strings.EqualFold(node.Protocolo, "sip") && !strings.EqualFold(node.Categoria, "sip") {
+			eligible = true
+			break
+		}
+	}
+	if !eligible {
+		if err != nil {
+			log.Printf("audio: soporte no disponible local=%s: %v", instance.Node, err)
+		}
+		return support
+	}
 	channels := ""
 	if err == nil {
 		channels, err = audioCommand(instance, "core show channels concise")
 	}
 	for i := range nodes {
 		node := &nodes[i]
-		if node.NodoLocal != instance.Node || node.Protocolo == "sip" {
+		if node.NodoLocal != instance.Node || strings.EqualFold(node.Protocolo, "sip") || strings.EqualFold(node.Categoria, "sip") {
 			continue
 		}
 		state := &ConnectionAudio{}
@@ -134,6 +155,7 @@ func addConnectionAudioStates(nodes []AllStarLinkNode, instance allmonInstance) 
 	if err != nil {
 		log.Printf("audio: soporte no disponible local=%s: %v", instance.Node, err)
 	}
+	return support
 }
 
 // SetConnectionAudio maneja la solicitud para establecer el estado de audio de una conexión específica, verificando permisos y actualizando el estado de audio.
@@ -145,31 +167,47 @@ func SetConnectionAudio(c echo.Context) error {
 		Muted        *bool  `json:"muted"`
 	}
 	if err := c.Bind(&request); err != nil || request.Muted == nil || !isNumericNode(request.LocalNode) ||
-		!isValidRemoteNodeID(request.RemoteNode) || request.ConnectionID == "" {
+		!isValidRemoteNodeID(request.RemoteNode) || allStarLinkNodeCategory(request.RemoteNode) == "sip" || request.ConnectionID == "" {
 		return c.JSON(http.StatusBadRequest, echo.Map{"status": "error", "message": "Solicitud de audio inválida."})
 	}
 	primary, err := newPrimaryNodeControl().primary()
 	if err != nil {
 		return primaryNodeError("No se pudo identificar el servidor principal", err)
 	}
-	if request.LocalNode != primary {
-		return c.JSON(http.StatusForbidden, echo.Map{"status": "error", "message": "El control de audio solo está habilitado en el servidor principal."})
+	var instance allmonInstance
+	if request.LocalNode == primary {
+		instance, err = resolveAudioPrimaryInstance(primary)
+	} else {
+		var configured bool
+		instance, configured, err = findAllmonInstance(request.LocalNode)
+		if err == nil && !configured {
+			var instances []allmonInstance
+			instances, err = reconcileLocalAllmonInstances(nil)
+			for _, candidate := range instances {
+				if candidate.Node == request.LocalNode {
+					instance = candidate
+					break
+				}
+			}
+		}
 	}
-	instance, err := resolveAudioPrimaryInstance(primary)
 	if err != nil {
-		log.Printf("audio: no se pudo resolver el servidor principal: %v", err)
-		return c.JSON(http.StatusServiceUnavailable, echo.Map{"status": "error", "message": "No se pudo resolver el servidor principal de audio."})
+		log.Printf("audio: no se pudo resolver el servidor local=%s: %v", request.LocalNode, err)
+		return c.JSON(http.StatusServiceUnavailable, echo.Map{"status": "error", "message": "No se pudo resolver el servidor de audio."})
+	}
+	if instance.Node == "" {
+		return c.JSON(http.StatusNotFound, echo.Map{"status": "error", "message": "El servidor de audio no está configurado."})
 	}
 	started := time.Now()
 	fail := func(err error) error {
-		log.Printf("audio: operación falló local=%s remoto=%s: %v", primary, request.RemoteNode, err)
-		recordAsteriskOperation(c.Request().Context(), "mute_audio", primary, request.RemoteNode, "", false, "MuteAudio Direction=in", "error", err.Error(), started)
+		log.Printf("audio: operación falló local=%s remoto=%s: %v", request.LocalNode, request.RemoteNode, err)
+		recordAsteriskOperation(c.Request().Context(), "mute_audio", request.LocalNode, request.RemoteNode, "", false, "MuteAudio Direction=in", "error", err.Error(), started)
 		return c.JSON(http.StatusBadGateway, echo.Map{"status": "error", "message": err.Error()})
 	}
 	if err := supportsConnectionAudio(instance); err != nil {
 		return fail(err)
 	}
-	xstat, err := config.ExecuteAMIRptStatus(instance.Host, instance.Port, instance.User, instance.Secret, primary, "XStat", 5*time.Second)
+	xstat, err := config.ExecuteAMIRptStatus(instance.Host, instance.Port, instance.User, instance.Secret, request.LocalNode, "XStat", 5*time.Second)
 	if err != nil {
 		return fail(err)
 	}
@@ -195,7 +233,7 @@ func SetConnectionAudio(c echo.Context) error {
 		return fail(err)
 	}
 	audioState.confirmed[key] = *request.Muted
-	recordAsteriskOperation(c.Request().Context(), "mute_audio", primary, request.RemoteNode, "", false, "MuteAudio Direction=in", "success", fmt.Sprintf("muted=%t", *request.Muted), started)
+	recordAsteriskOperation(c.Request().Context(), "mute_audio", request.LocalNode, request.RemoteNode, "", false, "MuteAudio Direction=in", "success", fmt.Sprintf("muted=%t", *request.Muted), started)
 	return c.JSON(http.StatusOK, echo.Map{"status": "success", "data": ConnectionAudio{
 		Available: true, Muted: request.Muted, ConnectionID: channel.id,
 	}})

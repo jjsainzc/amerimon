@@ -5,6 +5,7 @@ package controllers
 import (
 	"amerimon/internal/config"
 	"amerimon/internal/db"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,28 @@ import (
 
 	"github.com/labstack/echo/v4"
 )
+
+func TestAudioSupportWithoutConnections(t *testing.T) {
+	for _, scenario := range []struct {
+		name, response, want string
+	}{
+		{"available", "Response: Success\r\nMuteAudio: available\r\n\r\n", "available"},
+		{"unavailable", "Response: Success\r\nPing: Ping\r\n\r\n", "unavailable"},
+		{"query failure", "Response: Error\r\nMessage: Permission denied\r\n\r\n", "unknown"},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			host, port := mockConnectionAMI(t, func(fields map[string]string) string {
+				if fields["Action"] != "ListCommands" {
+					t.Errorf("unexpected AMI action: %v", fields)
+				}
+				return scenario.response
+			})
+			if got := addConnectionAudioStates(nil, allmonInstance{Node: "56502", Host: host, Port: port, User: "test", Secret: "test"}); got != scenario.want {
+				t.Fatalf("audio support = %q, want %q", got, scenario.want)
+			}
+		})
+	}
+}
 
 func TestConnectionAudioSafeTarget(t *testing.T) {
 	for _, scenario := range []string{
@@ -30,6 +53,7 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 			if iaxrpt {
 				remote = "HC1LNM"
 			}
+
 			host, port := mockConnectionAMI(t, func(fields map[string]string) string {
 				mu.Lock()
 				actions = append(actions, fields)
@@ -176,6 +200,161 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 			}
 			if muteCount != expected {
 				t.Fatalf("MuteAudio count=%d expected=%d", muteCount, expected)
+			}
+		})
+	}
+}
+
+func TestRemoteConnectionAudio(t *testing.T) {
+	for _, scenario := range []string{"mute", "unmute", "unsupported", "stale", "disconnected", "ambiguous", "wrong-local", "unknown"} {
+		t.Run(scenario, func(t *testing.T) {
+			var mu sync.Mutex
+			var actions []map[string]string
+			primaryCalls := 0
+			primaryHost, primaryPort := mockConnectionAMI(t, func(fields map[string]string) string {
+				mu.Lock()
+				primaryCalls++
+				mu.Unlock()
+				return "Response: Error\r\nMessage: unexpected primary request\r\n\r\n"
+			})
+			_, remotePort := mockConnectionAMI(t, func(fields map[string]string) string {
+				mu.Lock()
+				actions = append(actions, fields)
+				mu.Unlock()
+				switch fields["Action"] {
+				case "ListCommands":
+					if scenario == "unsupported" {
+						return "Response: Success\r\nPing: Ping\r\n\r\n"
+					}
+					return "Response: Success\r\nMuteAudio: available\r\n\r\n"
+				case "RptStatus":
+					if scenario == "disconnected" {
+						return "Response: Success\r\nLinkedNodes:\r\n\r\n"
+					}
+					return "Response: Success\r\nConn: 61630 192.0.2.1 0 OUT 00:01 ESTABLISHED\r\n\r\n"
+				case "MuteAudio":
+					return "Response: Success\r\nMessage: Success\r\n\r\n"
+				}
+				output := "IAX2/remote-1!!61630!1!Up!Rpt!Remote Rx!!!!3!100!!remote-connection\n"
+				if fields["Command"] == "core show channels concise" {
+					if scenario == "ambiguous" {
+						output += "IAX2/remote-2!!61630!1!Up!Rpt!Remote Rx!!!!3!100!!other-connection\n"
+					}
+				} else {
+					name := strings.TrimPrefix(fields["Command"], "core show channel ")
+					local := "56502"
+					if scenario == "wrong-local" {
+						local = "616262"
+					}
+					output = fmt.Sprintf("Name: %s\nUniqueID: remote-connection\nExtension: 61630\nConnected Line ID: %s\n", name, local)
+				}
+				return "Response: Follows\r\nOutput: " + strings.ReplaceAll(output, "\n", "\r\nOutput: ") + "\r\n--END COMMAND--\r\n\r\n"
+			})
+			dir := t.TempDir()
+			database, err := db.Open(filepath.Join(dir, "audio.db"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer database.Close()
+			previous := config.App
+			defer func() { config.App = previous }()
+			config.App.DB = database
+			config.App.AMI.Host, config.App.AMI.Port = primaryHost, primaryPort
+			config.App.AMI.User, config.App.AMI.Secret = "primary", "primary-secret"
+			config.App.AMI.RPTConfigPath = filepath.Join(dir, "rpt.conf")
+			config.App.Sources.AllmonINIPath = filepath.Join(dir, "allmon.ini")
+			config.App.Sources.PrivateNodesPath = filepath.Join(dir, "private.txt")
+			if err := os.WriteFile(config.App.AMI.RPTConfigPath, []byte("[616262]\n[nodes]\n616262 = radio@127.0.0.1/616262,NONE\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			allmon := fmt.Sprintf("[56502]\nsystem=Nodes\nhost=localhost.\nport=%s\nuser=remote\npasswd=remote-secret\n", remotePort)
+			if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(allmon), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "mute" || scenario == "unsupported" {
+				recorder := httptest.NewRecorder()
+				context := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/allstarlink/nodes?local_node=56502", nil), recorder)
+				context.Set("claims", &CustomClaims{Role: "A"})
+				if err := GetAllStarLinkNodes(context); err != nil {
+					t.Fatal(err)
+				}
+				var response struct {
+					Data struct {
+						Nodes  []AllStarLinkNode       `json:"resultados"`
+						Tables []AllStarLinkLocalTable `json:"tablas"`
+					} `json:"data"`
+				}
+				if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
+					t.Fatal(err)
+				}
+				if recorder.Code != http.StatusOK || len(response.Data.Nodes) != 1 || response.Data.Nodes[0].Audio == nil ||
+					response.Data.Nodes[0].Audio.Available != (scenario == "mute") {
+					t.Fatalf("remote listing has incorrect audio availability: %d %s", recorder.Code, recorder.Body.String())
+				}
+				expectedSupport := "available"
+				if scenario == "unsupported" {
+					expectedSupport = "unavailable"
+				}
+				if len(response.Data.Tables) != 1 || response.Data.Tables[0].AudioSupport != expectedSupport {
+					t.Fatalf("remote table has incorrect audio support: %s", recorder.Body.String())
+				}
+			}
+			local, id := "56502", "remote-connection"
+			if scenario == "unknown" {
+				local = "99999"
+			}
+			if scenario == "stale" {
+				id = "old-connection"
+			}
+			muted := scenario != "unmute"
+			request := httptest.NewRequest(http.MethodPost, "/asterisk/connections/audio", strings.NewReader(fmt.Sprintf(
+				`{"local_node":%q,"remote_node":"61630","connection_id":%q,"muted":%t}`, local, id, muted)))
+			request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			recorder := httptest.NewRecorder()
+			if err := SetConnectionAudio(echo.New().NewContext(request, recorder)); err != nil {
+				t.Fatal(err)
+			}
+			success := scenario == "mute" || scenario == "unmute"
+			if (recorder.Code == http.StatusOK) != success {
+				t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
+			}
+			if success {
+				nodes := []AllStarLinkNode{
+					{NodoLocal: "56502", Nodo: "61630", Protocolo: "iax"},
+					{NodoLocal: "56502", Nodo: "SIP-2601", Protocolo: "iax", Categoria: "sip"},
+				}
+				addConnectionAudioStates(nodes, allmonInstance{Node: "56502", Host: "localhost.", Port: remotePort, User: "remote", Secret: "remote-secret"})
+				if nodes[0].Audio == nil || nodes[0].Audio.Muted == nil || *nodes[0].Audio.Muted != muted || nodes[1].Audio != nil {
+					t.Fatalf("unexpected remote audio state: %+v", nodes)
+				}
+				var loggedLocal string
+				if err := database.QueryRow("SELECT local_node FROM asterisk_operation_logs WHERE action = 'mute_audio' ORDER BY id DESC LIMIT 1").Scan(&loggedLocal); err != nil || loggedLocal != local {
+					t.Fatalf("incorrect audit local=%q error=%v", loggedLocal, err)
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if primaryCalls != 0 {
+				t.Fatalf("remote operation contacted the primary server %d times", primaryCalls)
+			}
+			muteCount := 0
+			for _, action := range actions {
+				if action["Action"] == "RptStatus" && action["Node"] != "56502" {
+					t.Fatalf("wrong RPT server: %v", action)
+				}
+				if action["Action"] == "MuteAudio" {
+					muteCount++
+					state := "on"
+					if !muted {
+						state = "off"
+					}
+					if action["Channel"] != "IAX2/remote-1" || action["Direction"] != "in" || action["State"] != state {
+						t.Fatalf("wrong remote mute target: %v", action)
+					}
+				}
+			}
+			if (muteCount == 1) != success || muteCount > 1 {
+				t.Fatalf("unexpected remote MuteAudio count: %d", muteCount)
 			}
 		})
 	}

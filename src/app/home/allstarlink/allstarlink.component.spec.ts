@@ -453,21 +453,66 @@ describe('Allstarlink connection target safety', () => {
     }
   });
 
-  it('disables mute without support and never exposes it on remote servers', async () => {
+  it('allows remote mute only when supported and excludes SIP connections', async () => {
     const { fixture, component, http, element } = await crearMonitor();
     try {
       component.nodos.set([
-        { nodo_local: '616262', nodo: '1964', protocolo: 'iax', audio: { available: false, muted: null, reason: 'MuteAudio no disponible' } },
-        { nodo_local: '56502', nodo: '1998', protocolo: 'iax', audio: { available: true, muted: false, connection_id: 'remote' } }
+        { nodo_local: '616262', nodo: '1964', protocolo: 'iax', enlace: 'ESTABLISHED', audio: { available: false, muted: null, reason: 'MuteAudio no disponible' } },
+        { nodo_local: '56502', nodo: '1998', protocolo: 'iax', enlace: 'ESTABLISHED', audio: { available: true, muted: false, connection_id: 'remote' } },
+        { nodo_local: '56502', nodo: 'SIP-2601', protocolo: 'iax', categoria: 'sip', enlace: 'ESTABLISHED' },
+        { nodo_local: '56502', nodo: '1001', protocolo: 'sip', enlace: 'ESTABLISHED' }
       ]);
       fixture.detectChanges();
-      const buttons = element.querySelectorAll<HTMLButtonElement>('.allstarlink-audio');
-      expect(buttons.length).toBe(1);
-      expect(buttons[0].disabled).toBe(true);
-      expect(buttons[0].title).toBe('MuteAudio no disponible');
-      component.alternarAudio(component.nodos()[1]);
-      http.expectNone(request => request.method === 'POST');
+      const groups = [...element.querySelectorAll<HTMLElement>('.allstarlink-grupo')];
+      const remote = groups.find(group => group.textContent?.includes('SIP-2601'))!;
+      const primary = groups.find(group => group.textContent?.includes('1964'))!;
+      expect(primary.querySelector<HTMLButtonElement>('.allstarlink-audio')?.disabled).toBe(true);
+      expect(primary.querySelector<HTMLButtonElement>('.allstarlink-audio')?.title).toBe('MuteAudio no disponible');
+      expect(remote.querySelectorAll('.allstarlink-audio')).toHaveLength(1);
+      const button = remote.querySelector<HTMLButtonElement>('.allstarlink-audio')!;
+      expect(button.disabled).toBe(false);
+      button.click();
+      expect(component.confirmacionPendiente()?.mensaje).toContain('nodo 1998');
+      expect(component.confirmacionPendiente()?.mensaje).toContain('servidor 56502');
+      component.confirmarAccion();
+      const request = http.expectOne(`${environment.apiUrl}/asterisk/connections/audio`);
+      expect(request.request.body).toEqual({ local_node: '56502', remote_node: '1998', connection_id: 'remote', muted: true });
+      request.flush({ status: 'success', data: { available: true, muted: true, connection_id: 'remote' } });
+      fixture.detectChanges();
+      expect(button.classList.contains('muteado')).toBe(true);
       http.verify();
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('shows server-specific mute guidance even for empty and collapsed tables', async () => {
+    const { fixture, component, element } = await crearMonitor();
+    try {
+      component.nodos.set([]);
+      component.tablasLocales.update(tables => tables.map(table => ({
+        ...table,
+        audio_support: table.nodo_local === '56502' ? 'unavailable'
+          : table.nodo_local === '59201' ? 'unknown' : 'available'
+      })));
+      component.alternarTabla('56502');
+      fixture.detectChanges();
+
+      const group = (node: string) => element.querySelector<HTMLElement>(
+        `[aria-label="Conexiones del nodo remoto ${node}"]`
+      )!;
+      expect(group('56502').querySelector('.allstarlink-audio-aviso')?.textContent)
+        .toContain('res_mutestream');
+      expect(group('56502').querySelector('.allstarlink-tabla-scroll')).toBeNull();
+      expect(group('59201').querySelector('.allstarlink-audio-aviso')?.textContent)
+        .toContain('No se pudo comprobar');
+      expect(element.querySelectorAll('.allstarlink-audio-aviso')).toHaveLength(2);
+
+      component.tablasLocales.update(tables => tables.map(table =>
+        table.nodo_local === '56502' ? { ...table, audio_support: 'available' } : table
+      ));
+      fixture.detectChanges();
+      expect(group('56502').querySelector('.allstarlink-audio-aviso')).toBeNull();
     } finally {
       fixture.destroy();
     }

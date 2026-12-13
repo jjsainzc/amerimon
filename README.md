@@ -94,11 +94,11 @@ La configuración de fragmento recuerda el inicio y el final por audio, tanto pa
 
 Cuando vence una emisión por intervalo, se escucha la mezcla del nodo principal mediante la misma captura que usan las grabaciones. Se requieren cinco segundos de muestras continuas por debajo de aproximadamente −40 dBFS; si se detecta audio, se espera al siguiente intervalo. Si la captura falla o deja de entregar muestras, no se emite. La programación y el bloqueo se reservan juntos antes del envío. Una vez iniciado `rpt playback`, todavía no se interrumpe el anuncio si una estación empieza a hablar.
 
-### Silenciar estaciones del servidor principal
+### Silenciar estaciones
 
-El administrador dispone de una bocina junto al botón de desconexión de cada enlace RPT del nodo principal, incluidos los clientes IAXRpt. Permite bloquear el audio que esa estación envía al servidor mediante AMI `MuteAudio`, `Direction: in`, manteniendo su conexión y su escucha. No se aplica a PJSIP. No libera necesariamente un PTT bloqueado ni controla las conexiones de la estación con otros servidores.
+El administrador dispone de una bocina junto al botón de desconexión de cada enlace RPT, incluidos los clientes IAXRpt, del servidor principal y de los servidores configurados en Allmon. Permite bloquear el audio que esa estación envía al servidor seleccionado mediante AMI `MuteAudio`, `Direction: in`, manteniendo su conexión y su escucha. No se aplica a SIP ni PJSIP. No libera necesariamente un PTT bloqueado ni controla las conexiones de la estación con otros servidores.
 
-El postinstall incorpora `res_mutestream.so` a `/etc/asterisk/modules.conf` si está instalado, conservando una copia de seguridad y eliminando directivas `noload` contradictorias. No reinicia Asterisk. El usuario AMI necesita permiso para `MuteAudio` (clase `system`) y las consultas de canales. No se habilita el módulo en servidores remotos.
+El postinstall incorpora `res_mutestream.so` a `/etc/asterisk/modules.conf` del servidor local si está instalado, conservando una copia de seguridad y eliminando directivas `noload` contradictorias. No reinicia Asterisk. Cada servidor remoto debe tener el módulo y `MuteAudio` disponibles; Amerimon no modifica su configuración. Las credenciales AMI de cada servidor requieren permiso para `MuteAudio` (clase `system`) y las consultas de canales y estado RPT. Tener credenciales administrativas no añade una acción que no exista en la versión o instalación remota.
 
 El botón queda deshabilitado si falta soporte o no puede asociarse de forma inequívoca el enlace con su canal. Una bocina tachada indica el último mute confirmado por Asterisk; el borde discontinuo indica estado desconocido, no audio necesariamente habilitado. Los estados se guardan en memoria del backend por identificador de conexión, se pierden al reiniciar Amerimon y no detectan cambios hechos por herramientas externas. Una reconexión requiere volver a aplicar el mute. La aplicación nunca silencia automáticamente ni cambia el icono a un estado confirmado antes de recibir la aceptación AMI.
 
@@ -148,6 +148,8 @@ En **Conectar nodo remoto**, la casilla **Desconectar todos antes de conectar** 
 Cualquier visitante puede pulsar **Cambiar ubicación**, junto a la localidad consultada, para **Obtener mi ubicación**, volver a **Usar configuración** (solo si el administrador guardó una ubicación) o escribir una **Ubicación**. El clima se carga automáticamente al recibir los ajustes de cabecera, incluso sin ubicación configurada, y se actualiza al cambiar de idioma y cada cinco minutos; el botón de recarga junto al reporte permite actualizarlo manualmente. La selección solo afecta al clima de la página actual: no guarda ni modifica la configuración del administrador y se descarta al recargar. La geolocalización requiere HTTPS (o localhost) y autorización del navegador; si el permiso fue denegado previamente, hay que habilitarlo en los permisos del sitio.
 
 ### Tablas de conexiones AllStarLink
+
+En el historial de conexiones se muestran todos los nodos locales encontrados. Cada uno tiene su propia paginación y una flecha para contraerlo o desplegarlo; el botón general permite contraer o desplegar todos. La impresión incluye todos los resultados filtrados, incluso los grupos contraídos.
 
 Los enlaces RPT identificados como `SIP-...` por versiones antiguas de Asterisk se muestran con la etiqueta SIP, conservando su identificador y las acciones existentes.
 

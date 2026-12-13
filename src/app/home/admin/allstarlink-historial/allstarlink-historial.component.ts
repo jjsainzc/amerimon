@@ -47,8 +47,9 @@ export class AllstarlinkHistorialComponent implements OnInit {
   readonly ordenCampo = signal<CampoOrden>('first_seen_at');
   readonly ordenDireccion = signal<'asc' | 'desc'>('desc');
   readonly imprimiendo = signal(false);
-  readonly pagina = signal(1);
   readonly itemsPorPagina = signal(25);
+  readonly paginasPorNodo = signal<Record<string, number>>({});
+  readonly gruposContraidos = signal<Set<string>>(new Set());
   /** Filtra, agrupa y ordena el historial según la búsqueda y los criterios activos. */
   readonly conexionesFiltradas = computed(() => {
     const consulta = this.busqueda().trim().toLocaleLowerCase();
@@ -96,26 +97,26 @@ export class AllstarlinkHistorialComponent implements OnInit {
       return (Number.isNaN(comparacion) ? 0 : comparacion) * direccion || a.id - b.id;
     });
   });
-  /** Indica si los resultados visibles pertenecen a más de un nodo local. */
-  readonly hayVariosNodosLocales = computed(() =>
-    new Set(this.conexionesFiltradas().map(conexion => conexion.local_node)).size > 1
-  );
-  /** Calcula el número de páginas disponibles para los resultados filtrados. */
-  readonly totalPaginas = computed(() => Math.max(1, Math.ceil(this.conexionesFiltradas().length / this.itemsPorPagina())));
-  /** Devuelve la página actual, o todos los resultados durante la impresión. */
-  readonly conexionesPaginadas = computed(() => {
-    if (this.imprimiendo()) { return this.conexionesFiltradas(); }
-    const inicio = (this.pagina() - 1) * this.itemsPorPagina();
-    return this.conexionesFiltradas().slice(inicio, inicio + this.itemsPorPagina());
+  readonly grupos = computed(() => {
+    const porNodo = new Map<string, AllstarlinkConnectionHistory[]>();
+    for (const conexion of this.conexionesFiltradas()) {
+      const conexiones = porNodo.get(conexion.local_node) ?? [];
+      conexiones.push(conexion);
+      porNodo.set(conexion.local_node, conexiones);
+    }
+    return [...porNodo].map(([nodo, conexiones]) => {
+      const totalPaginas = Math.max(1, Math.ceil(conexiones.length / this.itemsPorPagina()));
+      const pagina = Math.min(this.paginasPorNodo()[nodo] ?? 1, totalPaginas);
+      const inicio = (pagina - 1) * this.itemsPorPagina();
+      return {
+        nodo, pagina, totalPaginas,
+        conexiones: this.imprimiendo() ? conexiones : conexiones.slice(inicio, inicio + this.itemsPorPagina())
+      };
+    });
   });
-  /** Calcula la posición inicial del tramo mostrado, adaptada a impresión. */
-  readonly desdeRegistro = computed(() => this.conexionesFiltradas().length
-    ? this.imprimiendo() ? 1 : (this.pagina() - 1) * this.itemsPorPagina() + 1
-    : 0);
-  /** Calcula la posición final del tramo mostrado o el total al imprimir. */
-  readonly hastaRegistro = computed(() => this.imprimiendo()
-    ? this.conexionesFiltradas().length
-    : Math.min(this.pagina() * this.itemsPorPagina(), this.conexionesFiltradas().length));
+  readonly todosContraidos = computed(() =>
+    this.grupos().length > 0 && this.grupos().every(grupo => this.gruposContraidos().has(grupo.nodo))
+  );
 
   /** Ejecuta la primera consulta del historial al iniciar el componente. */
   ngOnInit(): void {
@@ -144,7 +145,7 @@ export class AllstarlinkHistorialComponent implements OnInit {
 
     this.error.set('');
     this.cargando.set(true);
-    this.pagina.set(1);
+    this.paginasPorNodo.set({});
     this.busqueda.set('');
     this.service.listarHistorialConexiones(parametros).subscribe({
       next: respuesta => {
@@ -237,13 +238,41 @@ export class AllstarlinkHistorialComponent implements OnInit {
   /** Aplica el texto de búsqueda y regresa a la primera página. */
   buscar(valor: string): void {
     this.busqueda.set(valor);
-    this.pagina.set(1);
+    this.paginasPorNodo.set({});
+  }
+
+  alternarGrupo(nodoLocal: string): void {
+    this.gruposContraidos.update(grupos => {
+      const siguientes = new Set(grupos);
+      if (siguientes.has(nodoLocal)) {
+        siguientes.delete(nodoLocal);
+      } else {
+        siguientes.add(nodoLocal);
+      }
+      return siguientes;
+    });
+  }
+
+  alternarTodosLosGrupos(): void {
+    const contraer = !this.todosContraidos();
+    this.gruposContraidos.update(grupos => {
+      const siguientes = new Set(grupos);
+      for (const grupo of this.grupos()) {
+        if (contraer) { siguientes.add(grupo.nodo); }
+        else { siguientes.delete(grupo.nodo); }
+      }
+      return siguientes;
+    });
+  }
+
+  cambiarPagina(nodoLocal: string, pagina: number): void {
+    this.paginasPorNodo.update(paginas => ({ ...paginas, [nodoLocal]: pagina }));
   }
 
   /** Actualiza el tamaño de página y reinicia la paginación. */
   cambiarItemsPorPagina(valor: string): void {
     this.itemsPorPagina.set(Number(valor));
-    this.pagina.set(1);
+    this.paginasPorNodo.set({});
   }
 
   /** Expande los resultados para que la vista de impresión incluya todos. */
@@ -265,7 +294,7 @@ export class AllstarlinkHistorialComponent implements OnInit {
       this.ordenCampo.set(campo);
       this.ordenDireccion.set(campo === 'first_seen_at' || campo === 'disconnected_at' ? 'desc' : 'asc');
     }
-    this.pagina.set(1);
+    this.paginasPorNodo.set({});
   }
 
   /** Devuelve el indicador textual de dirección para el encabezado activo. */
@@ -278,16 +307,6 @@ export class AllstarlinkHistorialComponent implements OnInit {
   atributoOrden(campo: CampoOrden): 'ascending' | 'descending' | 'none' {
     if (this.ordenCampo() !== campo) { return 'none'; }
     return this.ordenDireccion() === 'asc' ? 'ascending' : 'descending';
-  }
-
-  /** Retrocede una página sin permitir índices inferiores a uno. */
-  paginaAnterior(): void {
-    this.pagina.update(actual => Math.max(1, actual - 1));
-  }
-
-  /** Avanza una página sin exceder el total disponible. */
-  paginaSiguiente(): void {
-    this.pagina.update(actual => Math.min(this.totalPaginas(), actual + 1));
   }
 
   /** Calcula la duración en milisegundos o null si faltan fechas válidas. */

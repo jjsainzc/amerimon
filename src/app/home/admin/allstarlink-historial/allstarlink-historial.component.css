@@ -128,6 +128,10 @@
 .historial-card dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .historial-card a { color: #9bdcff; text-decoration: underline; text-underline-offset: 2px; }
 .historial-grupo-movil { margin: .8rem 0 .45rem; font-size: .8rem; }
+.historial-grupo-toggle { display: inline-flex; align-items: center; justify-content: center; width: 1.75rem; height: 1.75rem; margin-right: .55rem; padding: 0; border: 1px solid #5ed3df; border-radius: 4px; background: #14202a; color: #5ed3df; font: inherit; font-size: .75rem; cursor: pointer; }
+.historial-grupo-toggle:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.historial-todos-toggle { margin: 0 0 .55rem; }
+.historial-grupo-cards { display: grid; gap: .75rem; }
 .historial-tabla { min-width: 100%; width: max-content; font-size: .78rem; white-space: nowrap; }
 .historial-tabla th,
 .historial-tabla td { border-bottom: 1px solid #354b59; }

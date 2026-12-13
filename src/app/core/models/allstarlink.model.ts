@@ -40,6 +40,7 @@ export interface AllstarlinkTabla {
   ip?: string;
   hostname?: string;
   servidor_conectado: boolean;
+  audio_support?: 'available' | 'unavailable' | 'unknown';
   nodos_disponibles: { value: string; label: string }[];
 }
 
@@ -105,6 +106,7 @@ export interface AllstarlinkGrupo {
   conectados: number;
   servidorConectado: boolean;
   audioActivo: boolean;
+  audioSupport?: AllstarlinkTabla['audio_support'];
 }
 
 export interface SupermonCommand {
