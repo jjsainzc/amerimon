@@ -44,6 +44,90 @@ func TestLocalInstallerInstallsEchoLinkDirectoryUpdater(t *testing.T) {
 	}
 }
 
+func TestPostinstallAudioModulesPermanent(t *testing.T) {
+	data, err := os.ReadFile("postinstall.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := strings.Index(string(data), "configure_audio_modules() (")
+	end := strings.Index(string(data), "configure_listen_live() (")
+	if start < 0 || end <= start {
+		t.Fatal("audio module configuration function not found")
+	}
+	for _, installed := range []bool{true, false} {
+		t.Run(map[bool]string{true: "installed", false: "missing"}[installed], func(t *testing.T) {
+			root := t.TempDir()
+			for _, path := range []string{"etc/asterisk", "usr/lib/asterisk/modules", "bin"} {
+				if err := os.MkdirAll(filepath.Join(root, path), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write := func(path, content string) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(root, path), []byte(content), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			original := "[modules]\nautoload=no\nnoload => res_mutestream.so ; disabled\n[global]\ncustom=value\n"
+			write("etc/asterisk/modules.conf", original)
+			if installed {
+				write("usr/lib/asterisk/modules/res_mutestream.so", "")
+			}
+			write("bin/asterisk", `#!/bin/sh
+printf '%s\n' "$*" >> "$POSTINSTALL_TEST_ROOT/commands"
+case "$*" in
+    "-rx module load res_mutestream.so") touch "$POSTINSTALL_TEST_ROOT/loaded" ;;
+    "-rx module show like res_mutestream")
+        if [ -f "$POSTINSTALL_TEST_ROOT/loaded" ]; then
+            printf 'res_mutestream.so Mute audio stream\n'
+        else
+            printf '0 modules loaded\n'
+        fi ;;
+esac
+exit 0
+`)
+			function := strings.ReplaceAll(string(data)[start:end], "/usr/lib/", root+"/usr/lib/")
+			cmd := exec.Command("sh", "-ec", function+`
+AST_DIR="$POSTINSTALL_TEST_ROOT/etc/asterisk"
+MODULES="res_mutestream.so"
+configure_audio_modules
+configure_audio_modules
+`)
+			cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+":"+os.Getenv("PATH"), "POSTINSTALL_TEST_ROOT="+root)
+			output, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("module configuration failed: %v\n%s", err, output)
+			}
+			config, err := os.ReadFile(filepath.Join(root, "etc/asterisk/modules.conf"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			commands, err := os.ReadFile(filepath.Join(root, "commands"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if installed {
+				directive := "load => res_mutestream.so"
+				if strings.Count(string(config), directive) != 1 ||
+					strings.Contains(string(config), "noload => res_mutestream.so") ||
+					strings.Index(string(config), directive) > strings.Index(string(config), "[global]") {
+					t.Fatalf("persistent load is missing, duplicated or outside [modules]: %s", config)
+				}
+				if strings.Count(string(commands), "-rx module load res_mutestream.so\n") != 1 {
+					t.Fatalf("module was not loaded once independently of Listen Live: %s", commands)
+				}
+			} else if string(config) != original || strings.Contains(string(commands), "module load") ||
+				!strings.Contains(string(output), "módulo Asterisk no instalado: res_mutestream.so") {
+				t.Fatalf("missing module was not safely reported: %s\n%s\n%s", config, commands, output)
+			}
+			backup, err := os.ReadFile(filepath.Join(root, "etc/asterisk/modules.conf.bak-listen-live"))
+			if err != nil || string(backup) != original {
+				t.Fatalf("original module configuration was not preserved: %v", err)
+			}
+		})
+	}
+}
+
 func TestPostinstallContinuesAfterConfigurationFailures(t *testing.T) {
 	data, err := os.ReadFile("postinstall.sh")
 	if err != nil {

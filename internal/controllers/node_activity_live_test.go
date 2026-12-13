@@ -136,6 +136,63 @@ func TestReceiveActivityDetectsSIPCallChanges(t *testing.T) {
 	}
 }
 
+func TestReceiveActivityExcludesMutedConnectionUntilUnmuteOrReconnect(t *testing.T) {
+	setupReceiveActivityTest(t)
+	instance := allmonInstance{Node: "56502", Host: "mute-test", Port: "5038"}
+	target := audioConnectionTarget{instance.Host, instance.Port, instance.Node, "700001"}
+	channel := audioChannel{name: "IAX2/test-1", id: "mute-connection"}
+	key := instance.Host + ":" + instance.Port + ":" + channel.id
+	audioState.Lock()
+	previousTargets, previousConfirmed := audioState.targets, audioState.confirmed
+	audioState.targets = map[audioConnectionTarget]audioChannel{target: channel}
+	audioState.confirmed = map[string]bool{key: true}
+	audioState.Unlock()
+	t.Cleanup(func() {
+		audioState.Lock()
+		audioState.targets, audioState.confirmed = previousTargets, previousConfirmed
+		audioState.Unlock()
+	})
+	now := time.Now().UTC()
+	allStarLinkReceiveStates.Lock()
+	allStarLinkReceiveStates.byNode["56502"] = allStarLinkReceiveState{
+		Server:     sipActivityServer{host: instance.Host, port: instance.Port},
+		ObservedAt: now,
+		Links: []AllStarLinkNodeActivity{
+			{LocalNode: "56502", RemoteNode: "700001", UltimaActividad: now},
+			{LocalNode: "56502", RemoteNode: "700002", UltimaActividad: now},
+		},
+		Connections: []string{"700001", "700002"},
+	}
+	allStarLinkReceiveStates.Unlock()
+	snapshot := currentAllStarLinkReceiveActivity(now)
+	activities := snapshot["data"].([]AllStarLinkNodeActivity)
+	if len(activities) != 1 || activities[0].RemoteNode != "700002" ||
+		len(snapshot["connections"].(map[string][]string)["56502"]) != 2 {
+		t.Fatalf("mute did not suppress only activity: %v", snapshot)
+	}
+	if mutedConnectionNodes(allmonInstance{Node: "59201", Host: instance.Host, Port: instance.Port}, nil)["700001"] {
+		t.Fatal("mute leaked to another local node")
+	}
+	audioState.Lock()
+	audioState.confirmed[key] = false
+	audioState.Unlock()
+	if len(currentAllStarLinkReceiveActivity(now)["data"].([]AllStarLinkNodeActivity)) != 2 {
+		t.Fatal("unmute did not restore activity")
+	}
+	audioState.Lock()
+	audioState.confirmed[key] = true
+	audioState.Unlock()
+	channels := "IAX2/test-1!default!700001!1!Up!Rpt!data!!!!!!!!mute-connection\n"
+	if !mutedConnectionNodes(instance, &channels)["700001"] {
+		t.Fatal("mute lost for the same channel")
+	}
+	channels = "IAX2/test-1!default!700001!1!Up!Rpt!data!!!!!!!!new-connection\n"
+	if mutedConnectionNodes(instance, &channels)["700001"] ||
+		len(currentAllStarLinkReceiveActivity(now)["data"].([]AllStarLinkNodeActivity)) != 2 {
+		t.Fatal("reconnected channel inherited mute")
+	}
+}
+
 // TestGetAllStarLinkNodeActivityReportsCOSAndClearsOnUnkey verifica que la actividad de los nodos StarLink reporte COS y se limpie al desactivar la clave.
 func TestGetAllStarLinkNodeActivityReportsCOSAndClearsOnUnkey(t *testing.T) {
 	setupReceiveActivityTest(t)

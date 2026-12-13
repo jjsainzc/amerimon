@@ -423,23 +423,35 @@ describe('Allstarlink connection target safety', () => {
       expect(button.classList.contains('audio-desconocido')).toBe(true);
       button.click();
       http.expectNone(request => request.method === 'POST');
+      fixture.detectChanges();
+      expect(element.querySelector('.allstarlink-audio-progreso')).toBeNull();
       component.confirmarAccion();
       const mute = http.expectOne(`${environment.apiUrl}/asterisk/connections/audio`);
       expect(mute.request.body).toEqual({
         local_node: '616262', remote_node: '1964', connection_id: 'connection-1', muted: true
       });
+      fixture.detectChanges();
+      expect(element.querySelector('.allstarlink-audio-progreso')?.textContent).toBe('Silenciando…');
+      expect(button.closest('tr')?.getAttribute('aria-busy')).toBe('true');
+      expect(button.classList.contains('muteado')).toBe(false);
       expect(component.nodos()[0].audio?.muted).toBeNull();
       mute.flush({ status: 'success', data: { available: true, muted: true, connection_id: 'connection-1' } });
       fixture.detectChanges();
       expect(button.classList.contains('muteado')).toBe(true);
       expect(button.getAttribute('aria-pressed')).toBe('true');
+      expect(element.querySelector('.allstarlink-audio-progreso')).toBeNull();
+      expect(button.closest('tr')?.getAttribute('aria-busy')).toBeNull();
       button.click();
       component.confirmarAccion();
       const unmute = http.expectOne(`${environment.apiUrl}/asterisk/connections/audio`);
       expect(unmute.request.body.muted).toBe(false);
+      fixture.detectChanges();
+      expect(element.querySelector('.allstarlink-audio-progreso')?.textContent).toBe('Habilitando audio…');
+      expect(button.classList.contains('muteado')).toBe(true);
       unmute.flush({ status: 'success', data: { available: true, muted: false, connection_id: 'connection-1' } });
       fixture.detectChanges();
       expect(button.classList.contains('muteado')).toBe(false);
+      expect(element.querySelector('.allstarlink-audio-progreso')).toBeNull();
       button.click();
       component.confirmarAccion();
       http.expectOne(`${environment.apiUrl}/asterisk/connections/audio`).flush(
@@ -447,6 +459,9 @@ describe('Allstarlink connection target safety', () => {
       );
       expect(component.nodos()[0].audio?.muted).toBeNull();
       expect(component.resultadoPopup()?.error).toBe(true);
+      fixture.detectChanges();
+      expect(element.querySelector('.allstarlink-audio-progreso')).toBeNull();
+      expect(button.closest('tr')?.getAttribute('aria-busy')).toBeNull();
       http.verify();
     } finally {
       fixture.destroy();
@@ -477,10 +492,43 @@ describe('Allstarlink connection target safety', () => {
       component.confirmarAccion();
       const request = http.expectOne(`${environment.apiUrl}/asterisk/connections/audio`);
       expect(request.request.body).toEqual({ local_node: '56502', remote_node: '1998', connection_id: 'remote', muted: true });
+      fixture.detectChanges();
+      expect(remote.querySelector('.allstarlink-audio-progreso')?.textContent).toBe('Silenciando…');
+      expect(primary.querySelector('.allstarlink-audio-progreso')).toBeNull();
       request.flush({ status: 'success', data: { available: true, muted: true, connection_id: 'remote' } });
       fixture.detectChanges();
       expect(button.classList.contains('muteado')).toBe(true);
       http.verify();
+    } finally {
+      fixture.destroy();
+    }
+  });
+
+  it('does not highlight confirmed muted links for RX or remote COS and resumes after unmute', async () => {
+    const { fixture, component, element } = await crearMonitor();
+    try {
+      component.intervaloMs.set(-1);
+      component.nodos.set([
+        { nodo_local: '56502', nodo: '700001', protocolo: 'iax',
+          audio: { available: true, muted: true, connection_id: 'muted' } },
+        { nodo_local: '59201', nodo: '700001', protocolo: 'iax',
+          audio: { available: true, muted: false, connection_id: 'other' } }
+      ]);
+      component.actividadTiempoReal.set([
+        { local_node: '56502', remote_node: '700001', ultima_actividad: new Date().toISOString() }
+      ]);
+      component.servidoresConCOSTiempoReal.set(['700001']);
+      fixture.detectChanges();
+      expect(component.estaTransmitiendo(component.nodos()[0])).toBe(false);
+      expect(component.estaTransmitiendo(component.nodos()[1])).toBe(true);
+      expect(component.grupos().find(group => group.nodoLocal === '56502')?.audioActivo).toBe(false);
+      expect(element.querySelectorAll('.allstarlink-nodo-audio-activo')).toHaveLength(1);
+
+      component.nodos.update(nodes => nodes.map(node => node.nodo_local === '56502'
+        ? { ...node, audio: { available: true, muted: false, connection_id: 'muted' } } : node));
+      fixture.detectChanges();
+      expect(component.estaTransmitiendo(component.nodos()[0])).toBe(true);
+      expect(element.querySelectorAll('.allstarlink-nodo-audio-activo')).toHaveLength(2);
     } finally {
       fixture.destroy();
     }

@@ -727,7 +727,13 @@ Administrators can also mute and unmute incoming audio from RPT links, including
 
 Each Asterisk must offer `MuteAudio` (normally through `res_mutestream`) and grant the AMI permissions required for that action and the queries. If unavailable or the channel cannot be identified unambiguously, the button is disabled and displays the reason. Amerimon does not install or enable modules on remote servers.
 
+The local installer and Debian package permanently enable `res_mutestream.so` in `[modules]` in `/etc/asterisk/modules.conf` if installed. They retain the `.bak-listen-live` backup, remove conflicting `noload` directives, and attempt to load the module immediately when Asterisk is available, without restarting it or depending on Listen Live dialplan configuration. A missing module or failed load produces a warning.
+
 If AMI does not advertise `MuteAudio`, the server header tells administrators what to check, even when there are no connected links or the table is collapsed. If the query fails, it reports that support could not be checked instead of claiming the module is missing.
+
+While mute is confirmed, Amerimon excludes that link's activity, does not update its last activity, and does not highlight it in green in real time. Shared polling still checks connections and other stations. Unmuting resumes activity tracking; a reconnected channel does not inherit the previous channel's mute.
+
+After confirming a mute or unmute request, the row is highlighted and shows **Muting…** or **Enabling audio…** under **Link** until the operation finishes. The speaker retains its last confirmed state while waiting; errors are reported explicitly.
 
 To check an affected server, run these commands from its administrative console:
 

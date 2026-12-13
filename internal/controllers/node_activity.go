@@ -82,7 +82,12 @@ func currentAllStarLinkReceiveActivity(now time.Time) map[string]any {
 		if now.Sub(state.ObservedAt) > 3*time.Second {
 			continue
 		}
-		activities = append(activities, state.Links...)
+		muted := mutedConnectionNodes(allmonInstance{Node: node, Host: state.Server.host, Port: state.Server.port}, nil)
+		for _, activity := range state.Links {
+			if !muted[activity.RemoteNode] {
+				activities = append(activities, activity)
+			}
+		}
 		connections[node] = state.Connections
 		if state.SIPConnections != nil {
 			sipConnections[node] = state.SIPConnections
@@ -141,6 +146,7 @@ func pollAllStarLinkReceiveState(instance allmonInstance) {
 	if err != nil {
 		log.Printf("allstarlink activity: canales SIP para nodo %s falló: %v", instance.Node, err)
 	} else {
+		mutedConnectionNodes(instance, &channels)
 		state.SIPConnections = make([]string, 0)
 		for endpoint := range parseActiveSIPEndpoints(channels) {
 			state.SIPConnections = append(state.SIPConnections, endpoint)
@@ -701,7 +707,19 @@ func pollAllStarLinkNodeActivity(echoLinkCache map[string]AstDBEntry) {
 		}
 
 		activities := parseRPTLastActivity(sawstat, time.Now())
+		muted := mutedConnectionNodes(instance, nil)
+		if len(muted) > 0 {
+			channels, err := audioCommand(instance, "core show channels concise")
+			if err != nil {
+				log.Printf("allstarlink activity: no se pudo verificar canales muteados de %s: %v", instance.Node, err)
+				continue
+			}
+			muted = mutedConnectionNodes(instance, &channels)
+		}
 		for remoteNode, activity := range activities {
+			if muted[remoteNode] {
+				continue
+			}
 			_, err := config.App.DB.Exec(
 				`INSERT INTO allstarlink_node_activity (local_node, remote_node, ultima_actividad)
 				 VALUES (?, ?, ?)

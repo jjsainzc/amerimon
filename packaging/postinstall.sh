@@ -332,13 +332,42 @@ set -e
                 module_pattern=$(printf '%s' "$module" | sed 's/\./\\./g')
                 sed -i -E "/^[[:space:]]*(load|noload)[[:space:]]*(=>|=)[[:space:]]*$module_pattern([[:space:]]*(;.*)?)$/d" "$MODULES_CONF"
             done
-            {
-                printf '; BEGIN AMERIMON LISTEN LIVE MODULES\n'
-                for module in $AVAILABLE_MODULES; do
-                    printf 'load => %s\n' "$module"
-                done
-                printf '; END AMERIMON LISTEN LIVE MODULES\n'
-            } >> "$MODULES_CONF"
+            merged=$(mktemp "${MODULES_CONF}.amerimon.XXXXXX")
+            trap 'rm -f "$merged"' EXIT
+            awk -v modules="$AVAILABLE_MODULES" '
+                function add_modules() {
+                    print "; BEGIN AMERIMON LISTEN LIVE MODULES"
+                    count = split(modules, names, /[[:space:]]+/)
+                    for (i = 1; i <= count; i++) {
+                        if (names[i] != "") print "load => " names[i]
+                    }
+                    print "; END AMERIMON LISTEN LIVE MODULES"
+                    added = 1
+                }
+                { print }
+                !added && /^[[:space:]]*\[modules\][[:space:]]*(;.*)?$/ { add_modules() }
+                END {
+                    if (!added) {
+                        print "\n[modules]"
+                        add_modules()
+                    }
+                }
+            ' "$MODULES_CONF" > "$merged"
+            cat "$merged" > "$MODULES_CONF"
+        fi
+        if command -v asterisk >/dev/null 2>&1 && asterisk -rx 'core show version' >/dev/null 2>&1; then
+            for module in $AVAILABLE_MODULES; do
+                if [ "$module" = res_mutestream.so ]; then
+                    if ! asterisk -rx 'module show like res_mutestream' 2>/dev/null | grep -q '^res_mutestream\.so[[:space:]]'; then
+                        if ! asterisk -rx 'module load res_mutestream.so' >/dev/null 2>&1 ||
+                           ! asterisk -rx 'module show like res_mutestream' 2>/dev/null | grep -q '^res_mutestream\.so[[:space:]]'; then
+                            echo "Aviso: no se pudo habilitar res_mutestream.so; el control de audio permanecerá deshabilitado." >&2
+                        fi
+                    fi
+                else
+                    asterisk -rx "module load $module" >/dev/null 2>&1 || true
+                fi
+            done
         fi
     else
         echo "Aviso: no existe $MODULES_CONF; no se configuraron módulos para Listen Live y control de audio." >&2
@@ -447,18 +476,6 @@ EOF
         fi
 
         if command -v asterisk >/dev/null 2>&1 && asterisk -rx 'core show version' >/dev/null 2>&1; then
-            for module in $MODULES; do
-                if [ "$module" = res_mutestream.so ]; then
-                    if ! asterisk -rx 'module show like res_mutestream' 2>/dev/null | grep -q '^res_mutestream\.so[[:space:]]'; then
-                        if ! asterisk -rx 'module load res_mutestream.so' >/dev/null 2>&1 ||
-                           ! asterisk -rx 'module show like res_mutestream' 2>/dev/null | grep -q '^res_mutestream\.so[[:space:]]'; then
-                            echo "Aviso: no se pudo habilitar res_mutestream.so; el control de audio permanecerá deshabilitado." >&2
-                        fi
-                    fi
-                else
-                    asterisk -rx "module load $module" >/dev/null 2>&1 || true
-                fi
-            done
             asterisk -rx 'dialplan reload' >/dev/null 2>&1 || echo "Aviso: no se pudo recargar el dialplan; los cambios se aplicarán al reiniciar Asterisk." >&2
         fi
     else

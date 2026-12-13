@@ -297,7 +297,9 @@
                 </tr>
               }
               @for (nodo of grupo.nodos; track $index) {
-                <tr [class.allstarlink-conexion-pendiente]="nodo.pendiente || desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo" [class.allstarlink-nodo-audio-activo]="estaTransmitiendo(nodo)" [attr.aria-busy]="nodo.pendiente || desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo ? 'true' : null">
+                @let operacionAudio = audioEnCurso();
+                @let audioPendiente = operacionAudio?.local === grupo.nodoLocal && operacionAudio?.remoto === nodo.nodo;
+                <tr [class.allstarlink-conexion-pendiente]="nodo.pendiente || audioPendiente || desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo" [class.allstarlink-nodo-audio-activo]="estaTransmitiendo(nodo)" [attr.aria-busy]="nodo.pendiente || audioPendiente || desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo ? 'true' : null">
                   <td [attr.data-label]="'TIPO' | translate" class="allstarlink-columna-protocolo"><span [class]="'allstarlink-modo ' + claseCategoria(nodo)">{{ etiquetaProtocolo(nodo) }}</span>@if (estaTransmitiendo(nodo)) { <span class="allstarlink-audio-activo" role="img" [attr.aria-label]="'ALLSTAR_REALTIME_AUDIO_ACTIVE' | translate:{node: nodo.nodo}" [title]="'ALLSTAR_REALTIME_AUDIO_ACTIVE' | translate:{node: nodo.nodo}"></span> }</td>
                   <td [attr.data-label]="'NODO' | translate" class="allstarlink-columna-nodo" [attr.title]="nodo.nodo || null">
                     <span [appCopy]="nodo.nodo">
@@ -321,8 +323,10 @@
                   <td [attr.data-label]="'INFORMACION' | translate" class="allstarlink-columna-informacion">{{ nodo.informacion || nodo.descripcion || nodo.contacto || '—' }}</td>
                   <td [attr.data-label]="'UBICACION' | translate" class="allstarlink-columna-ubicacion">{{ nodo.ubicacion || '—' }}</td>
                   <td [attr.data-label]="'ENLACE' | translate" class="allstarlink-columna-enlace"
-                    [attr.title]="nodo.pendiente ? ('ALLSTAR_CONNECTING' | translate) : desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo ? ('ALLSTAR_DISCONNECTING' | translate) : nodo.enlace?.trim().toLowerCase() === 'established' ? null : nodo.enlace || null">
-                    @if (!nodo.pendiente && desconexionEnCurso() !== grupo.nodoLocal + '-' + nodo.nodo && nodo.enlace?.trim().toLowerCase() === 'established') {
+                    [attr.title]="audioPendiente ? ((operacionAudio?.muted ? 'ALLSTAR_MUTING' : 'ALLSTAR_UNMUTING') | translate) : nodo.pendiente ? ('ALLSTAR_CONNECTING' | translate) : desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo ? ('ALLSTAR_DISCONNECTING' | translate) : nodo.enlace?.trim().toLowerCase() === 'established' ? null : nodo.enlace || null">
+                    @if (audioPendiente) {
+                      <span class="allstarlink-audio-progreso" role="status">{{ (operacionAudio?.muted ? 'ALLSTAR_MUTING' : 'ALLSTAR_UNMUTING') | translate }}</span>
+                    } @else if (!nodo.pendiente && desconexionEnCurso() !== grupo.nodoLocal + '-' + nodo.nodo && nodo.enlace?.trim().toLowerCase() === 'established') {
                       <span class="allstarlink-enlace-establecido" role="img" [attr.aria-label]="'ALLSTAR_CONNECTION_ESTABLISHED' | translate" [title]="'ALLSTAR_CONNECTION_ESTABLISHED' | translate">✓</span>
                     } @else {
                       {{ nodo.pendiente ? ('ALLSTAR_CONNECTING' | translate) : desconexionEnCurso() === grupo.nodoLocal + '-' + nodo.nodo ? ('ALLSTAR_DISCONNECTING' | translate) : etiquetaEnlace(nodo.enlace) }}

@@ -113,7 +113,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
   readonly resultadoPopup = signal<{ titulo: string; comando: string; lineas: string[]; error: boolean; noticeKey: string } | null>(null);
   readonly confirmacionPendiente = signal<{ titulo: string; mensaje: string; confirmar: () => void; noticeKey: string } | null>(null);
   readonly desconexionEnCurso = signal<string | null>(null);
-  readonly audioEnCurso = signal<string | null>(null);
+  readonly audioEnCurso = signal<{ local: string; remoto: string; muted: boolean } | null>(null);
   readonly resultadoDesconexion = signal<{ clave: string; texto: string; error: boolean } | null>(null);
   readonly tablasContraidas = this.estadoVista.tablasContraidas;
   private temporizador?: ReturnType<typeof setInterval>;
@@ -322,7 +322,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
 
   /** Indica si el enlace del nodo tiene audio detectado actualmente en el sondeo SawStat. */
   estaTransmitiendo(nodo: AllstarlinkNode): boolean {
-    if (this.intervaloMs() !== -1) { return false; }
+    if (this.intervaloMs() !== -1 || nodo.audio?.muted === true) { return false; }
     const remoto = nodo.nodo.trim();
     if (nodo.protocolo?.trim().toLowerCase() === 'sip') {
       return this.paresConAudioTiempoReal().has(`${nodo.nodo_local.trim()}\u0000SIP/${remoto}`);
@@ -723,12 +723,12 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
         : this.translation.translate('PERMITIR_QUE_EL_AUDIO_DEL_NODO_SE_RETRANSMITA', { node: nodo.nodo, server: nodo.nodo_local }),
       () => {
         if (!this.validarServidorOperacion(nodo.nodo_local) || this.audioEnCurso() || this.conectando() || this.desconexionEnCurso()) { return; }
-        this.audioEnCurso.set(`${nodo.nodo_local}-${nodo.nodo}`);
+        this.audioEnCurso.set({ local: nodo.nodo_local, remoto: nodo.nodo, muted });
         this.service.cambiarAudio(nodo.nodo_local, nodo.nodo, connectionId, muted).pipe(
-          timeout({ each: 30_000 }), takeUntilDestroyed(this.destroyRef)
+          timeout({ each: 30_000 }), takeUntilDestroyed(this.destroyRef),
+          finalize(() => this.audioEnCurso.set(null))
         ).subscribe({
           next: respuesta => {
-            this.audioEnCurso.set(null);
             if (respuesta.status !== 'success' || respuesta.data?.muted !== muted ||
                 respuesta.data.connection_id !== connectionId) {
               this.mostrarPopup(this.translation.translate('ERROR_DE_AUDIO'), '', [respuesta.message || this.translation.translate('ASTERISK_NO_CONFIRMO_ESTADO_DE_AUDIO')], true);
@@ -744,7 +744,6 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
             this.programarRecargaConexiones();
           },
           error: err => {
-            this.audioEnCurso.set(null);
             this.nodos.update(nodos => nodos.map(actual =>
               actual.nodo_local === nodo.nodo_local && actual.nodo === nodo.nodo && actual.audio
                 ? { ...actual, audio: { ...actual.audio, muted: null } } : actual

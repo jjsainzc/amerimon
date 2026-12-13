@@ -29,11 +29,52 @@ type audioChannel struct {
 	name, id string
 }
 
+type audioConnectionTarget struct {
+	host, port, local, remote string
+}
+
 // audioState almacena el estado de audio confirmado para cada canal de audio único, protegiendo el acceso concurrente mediante un mutex.
 var audioState = struct {
 	sync.Mutex
 	confirmed map[string]bool
-}{confirmed: make(map[string]bool)}
+	targets   map[audioConnectionTarget]audioChannel
+}{confirmed: make(map[string]bool), targets: make(map[audioConnectionTarget]audioChannel)}
+
+func mutedConnectionNodes(instance allmonInstance, channels *string) map[string]bool {
+	audioState.Lock()
+	defer audioState.Unlock()
+	muted := make(map[string]bool)
+	for target, channel := range audioState.targets {
+		if target.host != instance.Host || target.port != instance.Port || target.local != instance.Node {
+			continue
+		}
+		key := target.host + ":" + target.port + ":" + channel.id
+		if channels != nil {
+			found := false
+			for _, line := range config.ParseAMIOutputToLines(*channels) {
+				fields := strings.Split(line, "!")
+				if fields[0] != channel.name {
+					continue
+				}
+				for _, value := range fields[1:] {
+					if value == channel.id {
+						found = true
+						break
+					}
+				}
+			}
+			if !found {
+				delete(audioState.targets, target)
+				delete(audioState.confirmed, key)
+				continue
+			}
+		}
+		if audioState.confirmed[key] {
+			muted[target.remote] = true
+		}
+	}
+	return muted
+}
 
 var safeAudioChannel = regexp.MustCompile(`^(IAX2|echolink|tlb)/[A-Za-z0-9_.:@/;-]+$`)
 var errAudioUnsupported = errors.New("MuteAudio no está disponible; habilita res_mutestream y los permisos AMI necesarios en Asterisk")
@@ -228,11 +269,14 @@ func SetConnectionAudio(c echo.Context) error {
 	audioState.Lock()
 	defer audioState.Unlock()
 	key := instance.Host + ":" + instance.Port + ":" + channel.id
+	target := audioConnectionTarget{instance.Host, instance.Port, instance.Node, request.RemoteNode}
 	if _, err := config.ExecuteAMIAudioAction(instance.Host, instance.Port, instance.User, instance.Secret, channel.name, request.Muted); err != nil {
 		delete(audioState.confirmed, key)
+		delete(audioState.targets, target)
 		return fail(err)
 	}
 	audioState.confirmed[key] = *request.Muted
+	audioState.targets[target] = channel
 	recordAsteriskOperation(c.Request().Context(), "mute_audio", request.LocalNode, request.RemoteNode, "", false, "MuteAudio Direction=in", "success", fmt.Sprintf("muted=%t", *request.Muted), started)
 	return c.JSON(http.StatusOK, echo.Map{"status": "success", "data": ConnectionAudio{
 		Available: true, Muted: request.Muted, ConnectionID: channel.id,

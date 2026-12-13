@@ -40,6 +40,72 @@ func TestAudioSupportWithoutConnections(t *testing.T) {
 	}
 }
 
+func TestMutedConnectionDoesNotUpdateLastActivity(t *testing.T) {
+	setupReceiveActivityTest(t)
+	host, port := mockConnectionAMI(t, func(fields map[string]string) string {
+		switch fields["Command"] {
+		case "XStat":
+			return "Response: Success\r\nConn: 700001 192.0.2.1 0 OUT 00:01 ESTABLISHED\r\nConn: 700002 192.0.2.2 0 OUT 00:01 ESTABLISHED\r\n\r\n"
+		case "SawStat":
+			return "Response: Success\r\nConn: 700001 1 0 0\r\nConn: 700002 1 0 0\r\n\r\n"
+		case "core show channels concise":
+			return "Response: Follows\r\nOutput: IAX2/test-1!default!700001!1!Up!Rpt!data!!!!!!!!muted-history\r\n--END COMMAND--\r\n\r\n"
+		}
+		t.Errorf("unexpected activity query: %v", fields)
+		return "Response: Error\r\nMessage: unexpected command\r\n\r\n"
+	})
+	dir := t.TempDir()
+	config.App.AMI.Host, config.App.AMI.Port = host, port
+	config.App.AMI.User, config.App.AMI.Secret = "test", "test"
+	config.App.AMI.RPTConfigPath = filepath.Join(dir, "rpt.conf")
+	config.App.Sources.AllmonINIPath = filepath.Join(dir, "allmon.ini")
+	config.App.Sources.PrivateNodesPath = filepath.Join(dir, "private.txt")
+	config.App.Sources.AstDBPath = ""
+	if err := os.WriteFile(config.App.AMI.RPTConfigPath, []byte("[56502]\n[nodes]\n56502 = radio@127.0.0.1/56502,NONE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(fmt.Sprintf(
+		"[56502]\nsystem=Nodes\nhost=%s\nport=%s\nuser=test\npasswd=test\n", host, port)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := audioConnectionTarget{host, port, "56502", "700001"}
+	key := host + ":" + port + ":muted-history"
+	audioState.Lock()
+	previousTargets, previousConfirmed := audioState.targets, audioState.confirmed
+	audioState.targets = map[audioConnectionTarget]audioChannel{target: {name: "IAX2/test-1", id: "muted-history"}}
+	audioState.confirmed = map[string]bool{key: true}
+	audioState.Unlock()
+	t.Cleanup(func() {
+		audioState.Lock()
+		audioState.targets, audioState.confirmed = previousTargets, previousConfirmed
+		audioState.Unlock()
+	})
+	for _, muted := range []bool{true, false} {
+		audioState.Lock()
+		audioState.confirmed[key] = muted
+		audioState.Unlock()
+		pollAllStarLinkNodeActivity(make(map[string]AstDBEntry))
+		var mutedCount, otherCount int
+		if err := config.App.DB.QueryRow(
+			"SELECT COUNT(*) FROM allstarlink_node_activity WHERE local_node = '56502' AND remote_node = '700001'",
+		).Scan(&mutedCount); err != nil {
+			t.Fatal(err)
+		}
+		if err := config.App.DB.QueryRow(
+			"SELECT COUNT(*) FROM allstarlink_node_activity WHERE local_node = '56502' AND remote_node = '700002'",
+		).Scan(&otherCount); err != nil {
+			t.Fatal(err)
+		}
+		expected := 1
+		if muted {
+			expected = 0
+		}
+		if mutedCount != expected || otherCount != 1 {
+			t.Fatalf("muted=%t: activity counts muted=%d other=%d", muted, mutedCount, otherCount)
+		}
+	}
+}
+
 func TestConnectionAudioSafeTarget(t *testing.T) {
 	for _, scenario := range []string{
 		"mute", "unmute", "missing-allmon", "unsupported", "ambiguous", "stale", "remote-server", "rejected", "disconnected", "wrong-local",

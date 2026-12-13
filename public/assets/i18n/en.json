@@ -645,6 +645,8 @@
   "AUDIO_ESTADO_NO_CONFIRMADO_SILENCIAR": "Audio status unconfirmed. Mute station",
   "AUDIO_HABILITADO_SILENCIAR_ESTACION": "Audio enabled. Mute station",
   "CONTROL_AUDIO_NO_DISPONIBLE": "Audio control unavailable",
+  "ALLSTAR_MUTING": "Muting…",
+  "ALLSTAR_UNMUTING": "Enabling audio…",
   "ALLSTAR_MUTE_UNAVAILABLE": "Mute unavailable: on this server, install or load res_mutestream if needed and check that AMI permits MuteAudio.",
   "ALLSTAR_MUTE_CHECK_FAILED": "Could not check mute support on this server. Check the AMI connection and permissions.",
   "DESCONECTAR_NODO": "Disconnect node",

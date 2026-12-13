@@ -727,7 +727,13 @@ El administrador también puede silenciar y habilitar el audio entrante de enlac
 
 Cada Asterisk debe ofrecer `MuteAudio` (normalmente mediante `res_mutestream`) y conceder los permisos AMI necesarios para esa acción y las consultas. Si no está disponible o el canal no puede identificarse de forma inequívoca, el botón queda deshabilitado y muestra el motivo. Amerimon no instala ni habilita módulos en servidores remotos.
 
+La instalación local y el paquete Debian habilitan permanentemente `res_mutestream.so` en `[modules]` de `/etc/asterisk/modules.conf` si está instalado. Conservan el respaldo `.bak-listen-live`, retiran directivas `noload` contradictorias e intentan cargarlo de inmediato si Asterisk está disponible, sin reiniciarlo y sin depender de la configuración del dialplan Listen Live. Si falta el módulo o falla su carga, muestran un aviso.
+
 Si AMI no anuncia `MuteAudio`, la cabecera del servidor muestra al administrador qué revisar, incluso si no hay enlaces conectados o la tabla está contraída. Si falla la consulta, indica que no se pudo comprobar el soporte en lugar de afirmar que falta el módulo.
+
+Mientras el muteo esté confirmado, Amerimon excluye la actividad de ese enlace y no actualiza su última actividad ni lo resalta en verde en tiempo real. El sondeo compartido sigue comprobando las conexiones y las demás estaciones. Al habilitar el audio vuelve a seguir su actividad; una reconexión no hereda el muteo del canal anterior.
+
+Tras confirmar una solicitud de muteo o habilitación de audio, la fila se resalta y muestra **Silenciando…** o **Habilitando audio…** en **Enlace** hasta que termina la operación. La bocina conserva el último estado confirmado mientras se espera; los errores se muestran explícitamente.
 
 Para revisar un servidor afectado, ejecuta en su propia consola administrativa:
 

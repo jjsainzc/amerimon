@@ -647,6 +647,8 @@
   "AUDIO_ESTADO_NO_CONFIRMADO_SILENCIAR": "Estado de audio no confirmado. Silenciar estación",
   "AUDIO_HABILITADO_SILENCIAR_ESTACION": "Audio habilitado. Silenciar estación",
   "CONTROL_AUDIO_NO_DISPONIBLE": "Control de audio no disponible",
+  "ALLSTAR_MUTING": "Silenciando…",
+  "ALLSTAR_UNMUTING": "Habilitando audio…",
   "ALLSTAR_MUTE_UNAVAILABLE": "Muteo no disponible: en este servidor, instala o carga res_mutestream si es necesario y revisa que AMI permita MuteAudio.",
   "ALLSTAR_MUTE_CHECK_FAILED": "No se pudo comprobar el muteo en este servidor. Revisa la conexión y los permisos AMI.",
   "DESCONECTAR_NODO": "Desconectar nodo",
