@@ -74,6 +74,18 @@ describe('App', () => {
       .toContain('PASSWORD_TOOLS_NAV');
   });
 
+  it('shows the Asterisk timeline in the public navigation without authentication', async () => {
+    const fixture = TestBed.createComponent(App);
+    await fixture.whenStable();
+    TestBed.inject(HttpTestingController).expectOne(`${environment.apiUrl}/site-settings`)
+      .flush({ title: 'Amerimon', subtitle: '', asterisk_version: '' });
+
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelectorAll('.enlaces a[href="/asterisk-timeline"]')).toHaveLength(1);
+    expect(element.querySelector('.enlaces a[href="/asterisk-timeline"]')?.textContent)
+      .toContain('CRONOLOGIA_ASTERISK');
+  });
+
   it('keeps the header visible while the mobile menu is open and resumes auto-hide after closing', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
@@ -246,6 +258,7 @@ describe('App', () => {
     expect(element.querySelector('.admin-desplegable-panel a[href="/admin/cabecera"]')).toBeNull();
     expect(element.querySelector('.admin-desplegable-panel a[href="/admin/cambiar-contrasena"]')).not.toBeNull();
     expect(element.querySelector('.admin-desplegable-panel a[href="/manual-tecnico"]')).not.toBeNull();
+    expect(element.querySelectorAll('a[href="/asterisk-timeline"]')).toHaveLength(1);
     hamburger.click();
     await fixture.whenStable();
     expect(element.querySelector('.admin-desplegable-panel')).toBeNull();

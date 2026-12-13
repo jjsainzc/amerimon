@@ -123,5 +123,9 @@ export const routes: Routes = [
     path: 'manual-tecnico',
     loadComponent: () => import('./home/manual-tecnico/manual-tecnico.component').then((m) => m.ManualTecnicoComponent),
   },
+  {
+    path: 'asterisk-timeline',
+    loadComponent: () => import('./home/asterisk-timeline/asterisk-timeline.component').then((m) => m.AsteriskTimelineComponent),
+  },
   { path: '**', redirectTo: 'allstarlink' },
 ];
