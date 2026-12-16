@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -40,15 +41,31 @@ var audioState = struct {
 	targets   map[audioConnectionTarget]audioChannel
 }{confirmed: make(map[string]bool), targets: make(map[audioConnectionTarget]audioChannel)}
 
+func audioServerHost(host string) string {
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	ip := net.ParseIP(strings.Trim(host, "[]"))
+	if host == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return "loopback"
+	}
+	if ip != nil {
+		return ip.String()
+	}
+	return host
+}
+
+func audioConnectionKey(host, port, id string) string {
+	return net.JoinHostPort(audioServerHost(host), strings.TrimSpace(port)) + ":" + id
+}
+
 func mutedConnectionNodes(instance allmonInstance, channels *string) map[string]bool {
 	audioState.Lock()
 	defer audioState.Unlock()
 	muted := make(map[string]bool)
 	for target, channel := range audioState.targets {
-		if target.host != instance.Host || target.port != instance.Port || target.local != instance.Node {
+		if audioServerHost(target.host) != audioServerHost(instance.Host) || target.port != instance.Port || target.local != instance.Node {
 			continue
 		}
-		key := target.host + ":" + target.port + ":" + channel.id
+		key := audioConnectionKey(target.host, target.port, channel.id)
 		if channels != nil {
 			found := false
 			for _, line := range config.ParseAMIOutputToLines(*channels) {
@@ -187,7 +204,7 @@ func addConnectionAudioStates(nodes []AllStarLinkNode, instance allmonInstance) 
 		state.Available = true
 		state.ConnectionID = channel.id
 		audioState.Lock()
-		value, known := audioState.confirmed[instance.Host+":"+instance.Port+":"+channel.id]
+		value, known := audioState.confirmed[audioConnectionKey(instance.Host, instance.Port, channel.id)]
 		audioState.Unlock()
 		if known {
 			state.Muted = &value
@@ -268,15 +285,17 @@ func SetConnectionAudio(c echo.Context) error {
 	}
 	audioState.Lock()
 	defer audioState.Unlock()
-	key := instance.Host + ":" + instance.Port + ":" + channel.id
+	key := audioConnectionKey(instance.Host, instance.Port, channel.id)
 	target := audioConnectionTarget{instance.Host, instance.Port, instance.Node, request.RemoteNode}
 	if _, err := config.ExecuteAMIAudioAction(instance.Host, instance.Port, instance.User, instance.Secret, channel.name, request.Muted); err != nil {
 		delete(audioState.confirmed, key)
 		delete(audioState.targets, target)
+		markAllStarLinkConnectionsChanged(request.LocalNode)
 		return fail(err)
 	}
 	audioState.confirmed[key] = *request.Muted
 	audioState.targets[target] = channel
+	markAllStarLinkConnectionsChanged(request.LocalNode)
 	recordAsteriskOperation(c.Request().Context(), "mute_audio", request.LocalNode, request.RemoteNode, "", false, "MuteAudio Direction=in", "success", fmt.Sprintf("muted=%t", *request.Muted), started)
 	return c.JSON(http.StatusOK, echo.Map{"status": "success", "data": ConnectionAudio{
 		Available: true, Muted: request.Muted, ConnectionID: channel.id,

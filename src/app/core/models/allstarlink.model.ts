@@ -63,6 +63,7 @@ export interface AllstarlinkActivityResponse {
   server_nodes?: string[];
   connections?: Record<string, string[]>;
   sip_connections?: Record<string, string[]>;
+  connection_revisions?: Record<string, number>;
 }
 
 export interface AllstarlinkConnectionHistory {

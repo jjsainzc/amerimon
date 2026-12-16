@@ -141,7 +141,7 @@ func TestReceiveActivityExcludesMutedConnectionUntilUnmuteOrReconnect(t *testing
 	instance := allmonInstance{Node: "56502", Host: "mute-test", Port: "5038"}
 	target := audioConnectionTarget{instance.Host, instance.Port, instance.Node, "700001"}
 	channel := audioChannel{name: "IAX2/test-1", id: "mute-connection"}
-	key := instance.Host + ":" + instance.Port + ":" + channel.id
+	key := audioConnectionKey(instance.Host, instance.Port, channel.id)
 	audioState.Lock()
 	previousTargets, previousConfirmed := audioState.targets, audioState.confirmed
 	audioState.targets = map[audioConnectionTarget]audioChannel{target: channel}

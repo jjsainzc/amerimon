@@ -123,6 +123,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
   private socketActividad?: WebSocket;
   private consultaSondeoActividadEnCurso = false;
   private readonly ultimasConexionesTiempoReal = new Map<string, string>();
+  private readonly revisionesConexionesTiempoReal = new Map<string, number>();
   private temporizadorRecargaDesconexion?: ReturnType<typeof setTimeout>;
   private recargaPendiente = false;
   private readonly consultasServidor = new Map<string, Subscription>();
@@ -1267,7 +1268,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
       return;
     }
     const result = response as {
-      status?: unknown; data?: unknown; message?: unknown; server_nodes?: unknown; connections?: unknown; sip_connections?: unknown
+      status?: unknown; data?: unknown; message?: unknown; server_nodes?: unknown; connections?: unknown; sip_connections?: unknown; connection_revisions?: unknown
     };
     if (result.status !== 'success' || !Array.isArray(result.data)) {
       console.error('No se pudo actualizar la actividad AllStarLink en tiempo real.', result.message);
@@ -1283,13 +1284,13 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
     );
     this.actualizarActividadTiempoReal(activities, Array.isArray(result.server_nodes)
       ? result.server_nodes.filter((node): node is string => typeof node === 'string')
-      : [], result.connections, result.sip_connections);
+      : [], result.connections, result.sip_connections, result.connection_revisions);
   }
 
-  private actualizarActividadTiempoReal(activities: AllstarlinkActivity[], servers: string[], connections?: unknown, sipConnections?: unknown): void {
+  private actualizarActividadTiempoReal(activities: AllstarlinkActivity[], servers: string[], connections?: unknown, sipConnections?: unknown, revisions?: unknown): void {
     this.actividadTiempoReal.set(activities);
     this.servidoresConCOSTiempoReal.set(servers);
-    this.actualizarConexionesTiempoReal(connections, sipConnections);
+    this.actualizarConexionesTiempoReal(connections, sipConnections, revisions);
     const activos = this.nodos().filter(nodo => this.estaTransmitiendo(nodo));
     if (activos.length === 0) { return; }
     const secuencia = ++this.secuenciaActividad;
@@ -1302,7 +1303,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
     });
   }
 
-  private actualizarConexionesTiempoReal(connections: unknown, sipConnections: unknown): void {
+  private actualizarConexionesTiempoReal(connections: unknown, sipConnections: unknown, revisions: unknown): void {
     const servidoresActualizados = new Set<string>();
     for (const [tipo, conexiones] of [['rpt', connections], ['sip', sipConnections]] as const) {
       if (typeof conexiones !== 'object' || conexiones === null || Array.isArray(conexiones)) { continue; }
@@ -1324,6 +1325,18 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
           .sort();
         if (JSON.stringify([...new Set(currentConnections)]) !== snapshot) {
           servidoresActualizados.add(local);
+        }
+      }
+      if (typeof revisions === 'object' && revisions !== null && !Array.isArray(revisions)) {
+        for (const [local, revision] of Object.entries(revisions)) {
+          if (!/^\d+$/.test(local) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+            console.error('La revisión de conexiones AllStarLink es inválida.', local);
+            continue;
+          }
+          if (this.revisionesConexionesTiempoReal.get(local) !== revision) {
+            this.revisionesConexionesTiempoReal.set(local, revision);
+            servidoresActualizados.add(local);
+          }
         }
       }
     }
@@ -1361,7 +1374,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
             return;
           }
           if (this.socketActividad?.readyState !== WebSocket.OPEN && this.intervaloMs() === -1) {
-            this.actualizarActividadTiempoReal(response.data ?? [], response.server_nodes ?? [], response.connections, response.sip_connections);
+            this.actualizarActividadTiempoReal(response.data ?? [], response.server_nodes ?? [], response.connections, response.sip_connections, response.connection_revisions);
           }
         },
         error: error => console.error('Falló la consulta de actividad reciente de AllStarLink.', error)
@@ -1400,6 +1413,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
     this.actividadTiempoReal.set([]);
     this.servidoresConCOSTiempoReal.set([]);
     this.ultimasConexionesTiempoReal.clear();
+    this.revisionesConexionesTiempoReal.clear();
     this.ultimoOrdenActividad.set(new Map());
     this.secuenciaActividad = 0;
     this.estadoActividadTiempoReal.set('');

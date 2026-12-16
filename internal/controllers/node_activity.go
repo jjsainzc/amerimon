@@ -70,6 +70,27 @@ var allStarLinkReceiveStates = struct {
 	byNode map[string]allStarLinkReceiveState
 }{byNode: make(map[string]allStarLinkReceiveState)}
 
+var allStarLinkConnectionRevisions = struct {
+	sync.RWMutex
+	byNode map[string]uint64
+}{byNode: make(map[string]uint64)}
+
+func markAllStarLinkConnectionsChanged(local string) {
+	allStarLinkConnectionRevisions.Lock()
+	allStarLinkConnectionRevisions.byNode[local]++
+	allStarLinkConnectionRevisions.Unlock()
+}
+
+func currentAllStarLinkConnectionRevisions() map[string]uint64 {
+	allStarLinkConnectionRevisions.RLock()
+	defer allStarLinkConnectionRevisions.RUnlock()
+	revisions := make(map[string]uint64, len(allStarLinkConnectionRevisions.byNode))
+	for node, revision := range allStarLinkConnectionRevisions.byNode {
+		revisions[node] = revision
+	}
+	return revisions
+}
+
 // currentAllStarLinkReceiveActivity devuelve el estado actual de la actividad de recepción de todos los nodos StarLink.
 // Filtra las actividades observadas hace más de 3 segundos y ordena los resultados por nodo local y remoto.
 func currentAllStarLinkReceiveActivity(now time.Time) map[string]any {
@@ -107,7 +128,7 @@ func currentAllStarLinkReceiveActivity(now time.Time) map[string]any {
 	})
 	return map[string]any{
 		"status": "success", "data": activities, "server_nodes": servers, "connections": connections,
-		"sip_connections": sipConnections,
+		"sip_connections": sipConnections, "connection_revisions": currentAllStarLinkConnectionRevisions(),
 	}
 }
 

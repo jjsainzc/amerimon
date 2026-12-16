@@ -1221,6 +1221,48 @@ describe('Allstarlink connection target safety', () => {
     }
   });
 
+  it('synchronizes another browser’s mute changes through fallback and live revisions', async () => {
+    vi.stubGlobal('WebSocket', FakeActivityWebSocket);
+    const { fixture, component, http } = await crearMonitor();
+    try {
+      component.cambiarIntervalo('-1');
+      http.expectOne(`${environment.apiUrl}/allstarlink/activity?recent=true`).flush({
+        status: 'success', data: [], connection_revisions: { '616262': 1 }
+      });
+      expect(component['revisionesConexionesTiempoReal'].get('616262')).toBe(1);
+      const state = (muted: boolean) => ({
+        status: 'success',
+        data: {
+          tablas: [{ nodo_local: '616262', servidor_conectado: true, nodos_disponibles: [] }],
+          resultados: [{
+            nodo_local: '616262', nodo: '1964', protocolo: 'iax', enlace: 'ESTABLISHED',
+            audio: { available: true, muted, connection_id: 'connection-1' }
+          }]
+        }
+      });
+      http.expectOne(`${nodesUrl}?local_node=616262`).flush(state(true));
+      expect(component.nodos().find(node => node.nodo_local === '616262')?.audio?.muted).toBe(true);
+
+      const socket = FakeActivityWebSocket.instance;
+      socket?.open();
+      socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: { '616262': 1 } }));
+      http.expectNone(`${nodesUrl}?local_node=616262`);
+      socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: { '616262': 2 } }));
+      const olderRefresh = http.expectOne(`${nodesUrl}?local_node=616262`);
+      socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: { '616262': 3 } }));
+      olderRefresh.flush(state(true));
+      http.expectOne(`${nodesUrl}?local_node=616262`).flush(state(false));
+      expect(component.nodos().find(node => node.nodo_local === '616262')?.audio?.muted).toBe(false);
+      socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: { '616262': 3 } }));
+      http.expectNone(`${nodesUrl}?local_node=616262`);
+      http.expectNone(`${nodesUrl}?local_node=56502`);
+      http.verify();
+    } finally {
+      fixture.destroy();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refreshes only the server whose live connection snapshot adds a new IAXRpt row', async () => {
     vi.stubGlobal('WebSocket', FakeActivityWebSocket);
     const { fixture, component, http } = await crearMonitor();

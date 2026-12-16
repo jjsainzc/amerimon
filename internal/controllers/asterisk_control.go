@@ -277,6 +277,7 @@ func ExecuteSupermonCommand(c echo.Context) error {
 			return c.JSON(http.StatusBadGateway, map[string]any{"status": "error", "message": "No se inició la nueva conexión: " + err.Error()})
 		}
 		forgetPendingRPTLinks(request.LocalNode, "")
+		markAllStarLinkConnectionsChanged(request.LocalNode)
 		recordAsteriskOperation(c.Request().Context(), "disconnect_before_connect", request.LocalNode, "", "", false, "", "success", "XStat confirmó que no quedan enlaces RPT", disconnectStartedAt)
 	}
 
@@ -294,6 +295,7 @@ func ExecuteSupermonCommand(c echo.Context) error {
 		recordAsteriskOperation(c.Request().Context(), request.Action, request.LocalNode, request.RemoteNode, "", request.Permanent, command, "ami_error", err.Error(), startedAt)
 		return c.JSON(http.StatusBadGateway, map[string]any{"status": "error", "command": command, "message": "No se pudo ejecutar el comando en Asterisk"})
 	}
+	markAllStarLinkConnectionsChanged(request.LocalNode)
 	if isRPTConnectionAction(request.Action) {
 		rememberPendingRPTLink(instance, request.RemoteNode, resolveRPTConnectionTimeout(request.TimeoutSeconds))
 	} else if request.Action == "disconnect" {
@@ -516,6 +518,7 @@ func AddNodeConnection(c echo.Context) error {
 		recordAsteriskOperation(c.Request().Context(), "add_connection", request.LocalNode, request.RemoteNode, request.Mode, false, command, "ami_error", err.Error(), startedAt)
 		return c.JSON(http.StatusBadGateway, map[string]any{"status": "error", "command": command, "message": "No se pudo agregar la conexión en Asterisk"})
 	}
+	markAllStarLinkConnectionsChanged(request.LocalNode)
 	rememberPendingRPTLink(instance, request.RemoteNode, resolveRPTConnectionTimeout(0))
 	lines := config.ParseAMIOutputToLines(raw)
 	if len(lines) == 0 {

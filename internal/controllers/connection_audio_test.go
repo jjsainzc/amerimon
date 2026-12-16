@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/labstack/echo/v4"
 )
@@ -69,7 +70,7 @@ func TestMutedConnectionDoesNotUpdateLastActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := audioConnectionTarget{host, port, "56502", "700001"}
-	key := host + ":" + port + ":muted-history"
+	key := audioConnectionKey(host, port, "muted-history")
 	audioState.Lock()
 	previousTargets, previousConfirmed := audioState.targets, audioState.confirmed
 	audioState.targets = map[audioConnectionTarget]audioChannel{target: {name: "IAX2/test-1", id: "muted-history"}}
@@ -108,7 +109,7 @@ func TestMutedConnectionDoesNotUpdateLastActivity(t *testing.T) {
 
 func TestConnectionAudioSafeTarget(t *testing.T) {
 	for _, scenario := range []string{
-		"mute", "unmute", "missing-allmon", "unsupported", "ambiguous", "stale", "remote-server", "rejected", "disconnected", "wrong-local",
+		"mute", "unmute", "missing-allmon", "primary-alias", "unsupported", "ambiguous", "stale", "remote-server", "rejected", "disconnected", "wrong-local",
 		"iaxrpt-mute", "iaxrpt-unmute", "iaxrpt-ambiguous", "iaxrpt-stale", "iaxrpt-wrong-local", "iaxrpt-wrong-detail", "iaxrpt-wrong-mode", "iaxrpt-wrong-caller", "iaxrpt-pjsip",
 	} {
 		t.Run(scenario, func(t *testing.T) {
@@ -198,7 +199,11 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 				t.Fatal(err)
 			}
 			if scenario != "missing-allmon" {
-				if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(fmt.Sprintf("[616262]\nsystem=Nodes\nhost=%s\nport=%s\nuser=test\npasswd=test\n", host, port)), 0o600); err != nil {
+				allmonHost := host
+				if scenario == "primary-alias" {
+					allmonHost = "localhost."
+				}
+				if err := os.WriteFile(config.App.Sources.AllmonINIPath, []byte(fmt.Sprintf("[616262]\nsystem=Nodes\nhost=%s\nport=%s\nuser=test\npasswd=test\n", allmonHost, port)), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -229,19 +234,36 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 				`{"local_node":%q,"remote_node":%q,"connection_id":%q,"muted":%t}`, local, remote, id, muted)))
 			request.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 			recorder := httptest.NewRecorder()
+			beforeRevision := currentAllStarLinkConnectionRevisions()[local]
 			if err := SetConnectionAudio(echo.New().NewContext(request, recorder)); err != nil {
 				t.Fatal(err)
 			}
-			success := scenario == "mute" || scenario == "unmute" || scenario == "missing-allmon" || scenario == "iaxrpt-mute" || scenario == "iaxrpt-unmute"
+			success := scenario == "mute" || scenario == "unmute" || scenario == "missing-allmon" || scenario == "primary-alias" || scenario == "iaxrpt-mute" || scenario == "iaxrpt-unmute"
 			if (recorder.Code == http.StatusOK) != success {
 				t.Fatalf("unexpected response: %d %s", recorder.Code, recorder.Body.String())
 			}
+			if success || scenario == "rejected" {
+				revisions := currentAllStarLinkReceiveActivity(time.Now())["connection_revisions"].(map[string]uint64)
+				if revisions[local] != beforeRevision+1 {
+					t.Fatalf("audio change did not publish revision: %v", revisions)
+				}
+			}
 			if success {
 				nodes := []AllStarLinkNode{{NodoLocal: "616262", Nodo: remote, Protocolo: "iax"}}
-				addConnectionAudioStates(nodes, allmonInstance{Node: "616262", Host: host, Port: port, User: "test", Secret: "test"})
+				listHost := host
+				if scenario == "primary-alias" {
+					listHost = "localhost."
+				}
+				addConnectionAudioStates(nodes, allmonInstance{Node: "616262", Host: listHost, Port: port, User: "test", Secret: "test"})
 				if nodes[0].Audio == nil || nodes[0].Audio.Muted == nil ||
 					*nodes[0].Audio.Muted != muted {
 					t.Fatalf("refresh lost confirmed state: %+v", nodes[0].Audio)
+				}
+				if scenario == "primary-alias" {
+					channels := "IAX2/test-1!!61630!1!Up!Rpt!Remote Rx!!!!3!100!!connection-1\n"
+					if !mutedConnectionNodes(allmonInstance{Node: local, Host: listHost, Port: port}, &channels)[remote] {
+						t.Fatal("live activity did not recognize the muted connection through an AMI alias")
+					}
 				}
 			}
 			mu.Lock()
