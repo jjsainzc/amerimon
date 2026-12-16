@@ -121,6 +121,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
   private temporizadorSondeoActividad?: ReturnType<typeof setInterval>;
   private temporizadorConexionActividad?: ReturnType<typeof setTimeout>;
   private socketActividad?: WebSocket;
+  private actividadConectadaAntes = false;
   private consultaSondeoActividadEnCurso = false;
   private readonly ultimasConexionesTiempoReal = new Map<string, string>();
   private readonly revisionesConexionesTiempoReal = new Map<string, number>();
@@ -1226,6 +1227,10 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
           this.temporizadorConexionActividad = undefined;
         }
         this.detenerSondeoActividadFallback();
+        if (this.actividadConectadaAntes) {
+          for (const tabla of this.tablasLocales()) { this.consultarServidor(tabla.nodo_local, true); }
+        }
+        this.actividadConectadaAntes = true;
         this.estadoActividadTiempoReal.set('connected');
       }
     };
@@ -1327,16 +1332,22 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
           servidoresActualizados.add(local);
         }
       }
-      if (typeof revisions === 'object' && revisions !== null && !Array.isArray(revisions)) {
-        for (const [local, revision] of Object.entries(revisions)) {
-          if (!/^\d+$/.test(local) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
-            console.error('La revisión de conexiones AllStarLink es inválida.', local);
-            continue;
-          }
-          if (this.revisionesConexionesTiempoReal.get(local) !== revision) {
-            this.revisionesConexionesTiempoReal.set(local, revision);
-            servidoresActualizados.add(local);
-          }
+    }
+    if (typeof revisions === 'object' && revisions !== null && !Array.isArray(revisions)) {
+      for (const local of this.revisionesConexionesTiempoReal.keys()) {
+        if (!Object.hasOwn(revisions, local)) {
+          this.revisionesConexionesTiempoReal.delete(local);
+          servidoresActualizados.add(local);
+        }
+      }
+      for (const [local, revision] of Object.entries(revisions)) {
+        if (!/^\d+$/.test(local) || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) {
+          console.error('La revisión de conexiones AllStarLink es inválida.', local);
+          continue;
+        }
+        if (this.revisionesConexionesTiempoReal.get(local) !== revision) {
+          this.revisionesConexionesTiempoReal.set(local, revision);
+          servidoresActualizados.add(local);
         }
       }
     }
@@ -1414,6 +1425,7 @@ export class AllstarlinkComponent implements OnInit, OnDestroy {
     this.servidoresConCOSTiempoReal.set([]);
     this.ultimasConexionesTiempoReal.clear();
     this.revisionesConexionesTiempoReal.clear();
+    this.actividadConectadaAntes = false;
     this.ultimoOrdenActividad.set(new Map());
     this.secuenciaActividad = 0;
     this.estadoActividadTiempoReal.set('');

@@ -725,6 +725,8 @@ La comprobación y emisión usan el principal definido en el `rpt.conf` local y 
 
 El administrador también puede silenciar y habilitar el audio entrante de enlaces RPT, incluidos IAXRpt, tanto en nodos locales como en servidores remotos configurados en Allmon. Amerimon usa las credenciales AMI del servidor seleccionado, confirma el enlace establecido y exige un canal inequívoco antes de ejecutar `MuteAudio` con `Direction: in`; SIP y PJSIP quedan excluidos. La estación permanece conectada y puede escuchar. El estado confirmado se mantiene en memoria de Amerimon por canal; se pierde al reiniciar el servicio o al reconectar el enlace y no refleja cambios externos.
 
+Los cambios del monitor se consultan al actualizar la página o en el siguiente intervalo. Con tiempo real activo, los navegadores consultan el servidor afectado cuando se cambia el mute o se ejecuta una operación de conexión.
+
 Cada Asterisk debe ofrecer `MuteAudio` (normalmente mediante `res_mutestream`) y conceder los permisos AMI necesarios para esa acción y las consultas. Si no está disponible o el canal no puede identificarse de forma inequívoca, el botón queda deshabilitado y muestra el motivo. Amerimon no instala ni habilita módulos en servidores remotos.
 
 La instalación local y el paquete Debian habilitan permanentemente `res_mutestream.so` en `[modules]` de `/etc/asterisk/modules.conf` si está instalado. Conservan el respaldo `.bak-listen-live`, retiran directivas `noload` contradictorias e intentan cargarlo de inmediato si Asterisk está disponible, sin reiniciarlo y sin depender de la configuración del dialplan Listen Live. Si falta el módulo o falla su carga, muestran un aviso.

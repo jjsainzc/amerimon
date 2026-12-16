@@ -509,6 +509,7 @@ func parseConnectionHistoryBound(value string, upperBound bool) (time.Time, stri
 // @Failure 401
 // @Router /allstarlink/activity [get]
 func GetAllStarLinkNodeActivity(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
 	if c.QueryParam("recent") == "true" {
 		return c.JSON(http.StatusOK, currentAllStarLinkReceiveActivity(time.Now().UTC()))
 	}

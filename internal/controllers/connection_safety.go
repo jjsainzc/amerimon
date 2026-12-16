@@ -229,12 +229,13 @@ func validateRPTConnection(ctx context.Context, selected allmonInstance, remote 
 			log.Printf("asterisk: permanencia no verificable local=%s remoto=%s; se reconectará con la modalidad solicitada", selected.Node, remote)
 		}
 		started := time.Now()
-		if err := disconnectRPTConnections(ctx, selected, 15*time.Second, remote); err != nil {
+		err = disconnectRPTConnections(ctx, selected, 15*time.Second, remote)
+		markAllStarLinkConnectionsChanged(selected.Node)
+		if err != nil {
 			recordAsteriskOperation(ctx, "disconnect", selected.Node, remote, "", false, "", "error", err.Error(), started)
 			return http.StatusBadGateway, fmt.Errorf("No se inició la nueva conexión: %w", err)
 		}
 		forgetPendingRPTLinks(selected.Node, remote)
-		markAllStarLinkConnectionsChanged(selected.Node)
 		recordAsteriskOperation(ctx, "disconnect", selected.Node, remote, "", false,
 			fmt.Sprintf("rpt cmd %s ilink 11 %s", selected.Node, remote), "success", "Cambio de modalidad: XStat confirmó la desconexión del enlace anterior", started)
 		// Tras retirar el enlace anterior, se valida de nuevo la topología real completa.

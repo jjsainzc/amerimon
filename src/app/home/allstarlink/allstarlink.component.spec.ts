@@ -1229,7 +1229,6 @@ describe('Allstarlink connection target safety', () => {
       http.expectOne(`${environment.apiUrl}/allstarlink/activity?recent=true`).flush({
         status: 'success', data: [], connection_revisions: { '616262': 1 }
       });
-      expect(component['revisionesConexionesTiempoReal'].get('616262')).toBe(1);
       const state = (muted: boolean) => ({
         status: 'success',
         data: {
@@ -1256,6 +1255,8 @@ describe('Allstarlink connection target safety', () => {
       socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: { '616262': 3 } }));
       http.expectNone(`${nodesUrl}?local_node=616262`);
       http.expectNone(`${nodesUrl}?local_node=56502`);
+      socket?.sendMessage(JSON.stringify({ status: 'success', data: [], connection_revisions: {} }));
+      http.expectOne(`${nodesUrl}?local_node=616262`).flush(state(false));
       http.verify();
     } finally {
       fixture.destroy();

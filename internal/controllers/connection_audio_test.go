@@ -264,6 +264,25 @@ func TestConnectionAudioSafeTarget(t *testing.T) {
 					if !mutedConnectionNodes(allmonInstance{Node: local, Host: listHost, Port: port}, &channels)[remote] {
 						t.Fatal("live activity did not recognize the muted connection through an AMI alias")
 					}
+					listRecorder := httptest.NewRecorder()
+					listContext := echo.New().NewContext(httptest.NewRequest(http.MethodGet, "/allstarlink/nodes?local_node=616262", nil), listRecorder)
+					listContext.Set("claims", &CustomClaims{Role: "A"})
+					if err := GetAllStarLinkNodes(listContext); err != nil {
+						t.Fatal(err)
+					}
+					var listing struct {
+						Data struct {
+							Nodes []AllStarLinkNode `json:"resultados"`
+						} `json:"data"`
+					}
+					if err := json.Unmarshal(listRecorder.Body.Bytes(), &listing); err != nil {
+						t.Fatal(err)
+					}
+					if listRecorder.Code != http.StatusOK || len(listing.Data.Nodes) != 1 ||
+						listing.Data.Nodes[0].Audio == nil || listing.Data.Nodes[0].Audio.Muted == nil ||
+						!*listing.Data.Nodes[0].Audio.Muted {
+						t.Fatalf("another browser did not receive the mute state: %s", listRecorder.Body.String())
+					}
 				}
 			}
 			mu.Lock()

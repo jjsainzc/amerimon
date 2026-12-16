@@ -104,6 +104,8 @@ El botón queda deshabilitado si falta soporte o no puede asociarse de forma ine
 
 Mientras el muteo esté confirmado, el enlace no actualiza su última actividad ni se ilumina en verde en tiempo real. El sondeo compartido sigue detectando conexiones y actividad de las demás estaciones; al habilitar el audio se reanuda su seguimiento.
 
+Los cambios del monitor se consultan de nuevo al actualizar la página o en el siguiente intervalo de actualización. Con tiempo real activo, los navegadores vuelven a consultar el servidor afectado al cambiar el mute o ejecutar una operación de conexión.
+
 ### Comportamiento de los formularios
 
 Los botones de guardado de configuración y los diálogos de edición permanecen desactivados hasta que haya cambios respecto a los valores cargados. Restaurar los valores originales vuelve a desactivarlos; guardar correctamente o recargar establece una nueva referencia. Se conservan las validaciones, el bloqueo durante operaciones y los cambios pendientes cuando falla un guardado. Las acciones de consulta y conexión no requieren modificar una configuración.

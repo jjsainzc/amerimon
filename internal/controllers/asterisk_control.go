@@ -271,13 +271,13 @@ func ExecuteSupermonCommand(c echo.Context) error {
 	if request.DisconnectBeforeConnect {
 		disconnectStartedAt := time.Now()
 		err := disconnectRPTConnections(c.Request().Context(), instance, 15*time.Second)
+		markAllStarLinkConnectionsChanged(request.LocalNode)
 		if err != nil {
 			log.Printf("asterisk: desconexión previa falló local=%s: %v", request.LocalNode, err)
 			recordAsteriskOperation(c.Request().Context(), "disconnect_before_connect", request.LocalNode, "", "", false, "", "error", err.Error(), disconnectStartedAt)
 			return c.JSON(http.StatusBadGateway, map[string]any{"status": "error", "message": "No se inició la nueva conexión: " + err.Error()})
 		}
 		forgetPendingRPTLinks(request.LocalNode, "")
-		markAllStarLinkConnectionsChanged(request.LocalNode)
 		recordAsteriskOperation(c.Request().Context(), "disconnect_before_connect", request.LocalNode, "", "", false, "", "success", "XStat confirmó que no quedan enlaces RPT", disconnectStartedAt)
 	}
 

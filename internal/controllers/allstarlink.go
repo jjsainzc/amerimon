@@ -81,6 +81,7 @@ type AllStarLinkLocalTable struct {
 // @Failure 401
 // @Router /allstarlink/nodes [get]
 func GetAllStarLinkNodes(c echo.Context) error {
+	c.Response().Header().Set("Cache-Control", "no-store")
 	localNode := strings.TrimSpace(c.QueryParam("local_node"))
 	if localNode != "" && !isNumericNode(localNode) {
 		return c.JSON(http.StatusBadRequest, map[string]any{
