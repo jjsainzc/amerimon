@@ -188,7 +188,9 @@ describe('App', () => {
     expect(footer.textContent).toContain('Go Language');
     expect(footer.textContent).not.toMatch(/SqLite3|Términos|Condiciones|Nosotros|Privacidad/);
     expect(footer.querySelector('img[src="assets/images/sqlite.svg"]')).not.toBeNull();
-    expect(footer.querySelectorAll('a')).toHaveLength(0);
+    const effLink = footer.querySelector('a[href="https://www.eff.org/"]');
+    expect(effLink?.querySelector('img[src="assets/images/EFF_2027_memberbadge-member.png"]')?.getAttribute('alt'))
+      .toBe('Electronic Frontier Foundation member');
   });
 
   it('keeps the remember checkbox checked when reopening login without a token', async () => {
